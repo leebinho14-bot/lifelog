@@ -15,6 +15,8 @@ body[data-kind="workout"] { --accent: #b84416; --tint: #f9e7de; }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
+/* 아이폰에서 입력할 때 화면이 옆으로 밀리지 않게 */
+html, body { overflow-x: hidden; overflow-x: clip; }
 body {
   margin: 0; background: var(--bg); color: var(--ink);
   font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -40,12 +42,12 @@ main {
 /* 빠른 입력 */
 .formhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .formhead h2 { font-size: 17px; }
-.date { position: relative; background: var(--field); border-radius: 18px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
+.date { position: relative; overflow: hidden; background: var(--field); border-radius: 18px; padding: 7px 14px; font-size: 14px; font-weight: 600; }
 .date.past { background: var(--tint); color: var(--accent); }
-.date input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.date input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 16px; -webkit-appearance: none; appearance: none; opacity: 0; cursor: pointer; }
 .date:focus-within { outline: 2px solid var(--accent); }
-.fields { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.fields.one { grid-template-columns: 1fr; }
+.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.fields.one { grid-template-columns: minmax(0, 1fr); }
 .field { display: flex; align-items: center; background: var(--field); border-radius: 12px; padding: 0 14px; min-width: 0; }
 .field:focus-within { outline: 2px solid var(--accent); }
 .field input { flex: 1; min-width: 0; width: 100%; height: 50px; border: 0; background: none; outline: 0; font-size: 17px; }

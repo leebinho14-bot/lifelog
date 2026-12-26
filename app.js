@@ -365,6 +365,9 @@ document.addEventListener('visibilitychange', () => {
   render();
 });
 
+/* 아이폰: 입력칸을 누를 때 생기는 자동 확대만 막음 (손가락 확대는 그대로 가능) */
+if (/iPhone|iPad|iPod/.test(navigator.userAgent)) $('meta[name=viewport]').content += ', maximum-scale=1';
+
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
