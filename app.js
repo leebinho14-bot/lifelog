@@ -2,12 +2,12 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 6; // 설정 화면에 표시
+const VERSION = 7; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
   options: { expense: ['신한체크', 'BC카드', '현금'], workout: ['헬스', '러닝', '수영'] },
-  records: { expense: [], workout: [] }, // {id, date, name, value, method?}
+  records: { expense: [], workout: [] }, // {id, date, name, value, method?, time?}
   last: { expense: '신한체크', workout: '헬스' },
 };
 
@@ -26,6 +26,8 @@ function parseData(text) {
     out.records[k] = recs;
     out.last[k] = d.last && opts.includes(d.last[k]) ? d.last[k] : opts[0] || null;
   }
+  const im = d.importMethod; // 은행별로 마지막에 고른 지출방법
+  if (im) out.importMethod = Object.fromEntries(Object.entries(im).filter(([, v]) => typeof v === 'string'));
   return out;
 }
 
@@ -142,6 +144,8 @@ function logView() {
       <div class="formhead"><h2>${K.title}</h2>
         <label class="date ${date === t ? '' : 'past'}">${date === t ? '오늘' : dayLabel(date)}<input type="date" value="${date}" max="${t}" aria-label="날짜 바꾸기"></label></div>
       ${fields}<button class="primary">${K.add}</button>
+      ${isExp ? `<button type="button" class="photo" data-act="photos">은행 캡처로 한꺼번에 입력</button>
+        <input type="file" id="photos" accept="image/*" multiple hidden>` : ''}
     </form>
     <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
       <div><small>이번 달</small><b>${K.fmt(sum(monthRecs))}</b></div></div>
@@ -238,6 +242,7 @@ function render(toTop) {
     if (b.dataset.kind === kind) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
   }
   const v = ui[kind].view;
+  if (v === 'import') { $('#app').innerHTML = importView(); if (toTop) scrollTo(0, 0); return; }
   $('#app').innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, [name]]) =>
     `<button type="button" data-act="view" data-view="${k}" aria-pressed="${k === v}">${name}</button>`).join('')}</div>` + VIEWS[v][1]();
   if (toTop) scrollTo(0, 0);
@@ -310,6 +315,10 @@ const ACTIONS = {
   'share-month': (b) => { ui[kind].share = b.dataset.month; render(); },
   share: shareMonth,
   export: exportData,
+  photos: () => $('#photos').click(),
+  'imp-cancel': closeImport,
+  'imp-add': addImported,
+  'imp-edit': (b) => { const it = imp.items[b.dataset.i]; it.open = !it.open; render(); },
   import: () => $('#file').click(),
 };
 
@@ -331,6 +340,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('change', (e) => {
+  if (importChange(e.target)) return;
   if (e.target.type === 'date') {
     const v = e.target.value;
     ui[kind].date = isDate(v) && v < today() ? v : null;
