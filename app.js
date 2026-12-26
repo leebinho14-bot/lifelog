@@ -2,6 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
+const VERSION = 3; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -126,7 +127,7 @@ function logView() {
   const fields = isExp
     ? `<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
         placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>${chips}`
-    : `${chips}<div class="fields one">${num}</div><div class="presets">${[30, 45, 60, 90].map((m) =>
+    : `${chips}<div class="fields">${num}</div><div class="presets">${[30, 45, 60, 90].map((m) =>
         `<button type="button" data-act="preset" data-m="${m}">${m}분</button>`).join('')}</div>`;
 
   const shown = all.slice(0, u.limit);
@@ -202,7 +203,8 @@ function settingsView() {
     <section class="card"><h2>백업</h2>
       <p class="hint">기록은 이 기기에만 저장돼요. 가계부와 운동기록을 파일 하나로 보관하고 다시 불러올 수 있어요.</p>
       <div class="two"><button type="button" data-act="export">백업 저장</button><button type="button" data-act="import">백업 불러오기</button></div>
-      <input type="file" id="file" accept=".json,application/json" hidden></section>`;
+      <input type="file" id="file" accept=".json,application/json" hidden></section>
+    <p class="empty hint">버전 ${VERSION}</p>`;
 }
 
 const VIEWS = { log: ['기록', logView], calendar: ['달력', calendarView], settings: ['설정', settingsView] };
@@ -367,6 +369,10 @@ document.addEventListener('visibilitychange', () => {
 
 /* 아이폰: 입력칸을 누를 때 생기는 자동 확대만 막음 (손가락 확대는 그대로 가능) */
 if (/iPhone|iPad|iPod/.test(navigator.userAgent)) $('meta[name=viewport]').content += ', maximum-scale=1';
+
+/* 그래도 옆으로 밀리면 바로 제자리로 */
+const recenter = () => { if (scrollX && (!window.visualViewport || visualViewport.scale <= 1)) scrollTo(0, scrollY); };
+addEventListener('scroll', recenter, { passive: true });
 
 render();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});

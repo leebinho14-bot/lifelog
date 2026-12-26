@@ -46,13 +46,13 @@ main {
 .date.past { background: var(--tint); color: var(--accent); }
 .date input { position: absolute; inset: 0; width: 100%; height: 100%; min-width: 0; margin: 0; padding: 0; border: 0; font-size: 16px; -webkit-appearance: none; appearance: none; opacity: 0; cursor: pointer; }
 .date:focus-within { outline: 2px solid var(--accent); }
-.fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.fields.one { grid-template-columns: minmax(0, 1fr); }
-.field { display: flex; align-items: center; background: var(--field); border-radius: 12px; padding: 0 14px; min-width: 0; }
+/* 입력칸은 한 줄에 하나씩: 한쪽에 치우친 칸을 누르면 아이폰이 화면을 옆으로 밀 수 있음 */
+.fields { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
+.field { position: relative; display: flex; align-items: center; background: var(--field); border-radius: 12px; min-width: 0; }
 .field:focus-within { outline: 2px solid var(--accent); }
-.field input { flex: 1; min-width: 0; width: 100%; height: 50px; border: 0; background: none; outline: 0; font-size: 17px; }
-.field input.num { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
-.field span { color: var(--sub); margin-left: 5px; }
+.field input { flex: 1; min-width: 0; width: 100%; height: 50px; padding: 0 14px; border: 0; background: none; outline: 0; font-size: 17px; }
+.field input.num { padding-right: 40px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.field span { position: absolute; right: 14px; color: var(--sub); pointer-events: none; }
 ::placeholder { color: var(--sub); opacity: 1; font-weight: 400; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0; }
 .chips button { min-height: 44px; padding: 0 16px; border-radius: 22px; background: var(--field); font-size: 15px; font-weight: 600; max-width: 100%; overflow-wrap: anywhere; }
