@@ -1,0 +1,370 @@
+'use strict';
+
+/* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
+const KEY = 'lifelog.v1';
+const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
+
+const DEFAULTS = {
+  options: { expense: ['신한체크', 'BC카드', '현금'], workout: ['헬스', '러닝', '수영'] },
+  records: { expense: [], workout: [] }, // {id, date, name, value, method?}
+  last: { expense: '신한체크', workout: '헬스' },
+};
+
+const isDate = (s) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
+
+/** 저장본·백업 파일의 형식을 확인한다. 형식이 다르면 예외. */
+function parseData(text) {
+  const d = JSON.parse(text);
+  const out = { options: {}, records: {}, last: {} };
+  for (const k of ['expense', 'workout']) {
+    const opts = d.options[k], recs = d.records[k];
+    if (!Array.isArray(opts) || !opts.every((o) => typeof o === 'string')) throw new Error('options');
+    if (!Array.isArray(recs) || !recs.every((r) => r && typeof r.id === 'string' && isDate(r.date)
+      && typeof r.name === 'string' && Number.isSafeInteger(r.value) && r.value > 0)) throw new Error('records');
+    out.options[k] = opts;
+    out.records[k] = recs;
+    out.last[k] = d.last && opts.includes(d.last[k]) ? d.last[k] : opts[0] || null;
+  }
+  return out;
+}
+
+let data;
+try {
+  const raw = localStorage.getItem(KEY);
+  data = raw ? parseData(raw) : structuredClone(DEFAULTS);
+} catch (e) {
+  // 읽지 못한 원본은 덮어쓰지 않도록 따로 보관
+  try { localStorage.setItem(KEY + '.broken', localStorage.getItem(KEY) || ''); } catch (_) {}
+  data = structuredClone(DEFAULTS);
+}
+
+function save() {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    return true;
+  } catch (e) {
+    toast('저장하지 못했어요. 저장 공간을 확인해 주세요');
+    return false;
+  }
+}
+
+/* ---------- 도우미 ---------- */
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const thisMonth = () => today().slice(0, 7);
+const sum = (rs) => rs.reduce((t, r) => t + r.value, 0);
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+function shiftMonth(ym, n) {
+  const [y, m] = ym.split('-').map(Number);
+  return ymd(new Date(y, m - 1 + n, 1)).slice(0, 7);
+}
+function dayLabel(s) {
+  const [y, m, d] = s.split('-').map(Number);
+  const wd = '일월화수목금토'[new Date(y, m - 1, d).getDay()];
+  const year = y === new Date().getFullYear() ? '' : `${y}년 `;
+  return `${s === today() ? '오늘 · ' : ''}${year}${m}월 ${d}일 (${wd})`;
+}
+const monthLabel = (ym) => `${+ym.slice(0, 4)}년 ${+ym.slice(5)}월`;
+
+const won = (n) => n.toLocaleString('ko-KR') + '원';
+function wonShort(n) { // 달력 칸에 들어가는 짧은 금액
+  if (n < 100000) return n.toLocaleString('ko-KR');
+  const man = n / 10000;
+  return (man < 100 ? Math.floor(man * 10) / 10 : Math.floor(man).toLocaleString('ko-KR')) + '만';
+}
+function mins(n) {
+  const h = Math.floor(n / 60), m = n % 60;
+  return [h && `${h}시간`, (m || !h) && `${m}분`].filter(Boolean).join(' ');
+}
+const minsShort = (n) => (n < 60 ? `${n}분` : `${Math.floor(n / 60)}:${pad(n % 60)}`);
+
+/* ---------- 탭별 차이 ---------- */
+const KINDS = {
+  expense: {
+    title: '지출 입력', add: '지출 추가', option: '지출방법', optionHint: '예: 신한체크, 현금',
+    fmt: won, short: wonShort, group: (r) => r.method, byTitle: '지출방법별',
+    empty: '아직 지출 기록이 없어요.<br>위에서 첫 지출을 입력해 보세요.', max: 9999999999,
+  },
+  workout: {
+    title: '운동 입력', add: '운동 추가', option: '운동항목', optionHint: '예: 헬스, 러닝',
+    fmt: mins, short: minsShort, group: (r) => r.name, byTitle: '운동항목별',
+    empty: '아직 운동 기록이 없어요.<br>위에서 첫 운동을 입력해 보세요.', max: 1440,
+  },
+};
+
+const newUi = () => ({ view: 'log', limit: PAGE, date: null, month: thisMonth(), day: today(), text: '', num: '' });
+const ui = { expense: newUi(), workout: newUi() };
+let kind = 'expense';
+
+/* 최신 날짜 먼저, 같은 날이면 나중에 입력한 것 먼저 */
+const sorted = (k) => data.records[k].map((r, i) => [r, i])
+  .sort((a, b) => (a[0].date < b[0].date ? 1 : a[0].date > b[0].date ? -1 : b[1] - a[1])).map((x) => x[0]);
+
+/* ---------- 화면 ---------- */
+function rowsHtml(recs) {
+  const K = KINDS[kind];
+  return `<ul class="rows">${recs.map((r) => `<li>
+    <div class="name">${esc(r.name)}${r.method ? `<small>${esc(r.method)}</small>` : ''}</div>
+    <span class="val">${K.fmt(r.value)}</span>
+    <button type="button" class="del" data-act="del" data-id="${esc(r.id)}" aria-label="${esc(r.name)} ${K.fmt(r.value)} 삭제">×</button>
+  </li>`).join('')}</ul>`;
+}
+
+function logView() {
+  const K = KINDS[kind], u = ui[kind], all = sorted(kind), opts = data.options[kind], t = today();
+  const isExp = kind === 'expense';
+  const chips = opts.length
+    ? `<div class="chips" role="group" aria-label="${K.option}">${opts.map((o, i) =>
+        `<button type="button" data-act="pick" data-i="${i}" aria-pressed="${o === data.last[kind]}">${esc(o)}</button>`).join('')}</div>`
+    : `<button type="button" class="more" data-act="view" data-view="settings">설정에서 ${K.option} 등록하기</button>`;
+  const num = `<label class="field"><input class="num" name="num" inputmode="numeric" autocomplete="off"
+    placeholder="${isExp ? '금액' : '운동시간'}" aria-label="${isExp ? '금액' : '운동시간(분)'}" value="${esc(u.num)}"><span>${isExp ? '원' : '분'}</span></label>`;
+  const fields = isExp
+    ? `<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
+        placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>${chips}`
+    : `${chips}<div class="fields one">${num}</div><div class="presets">${[30, 45, 60, 90].map((m) =>
+        `<button type="button" data-act="preset" data-m="${m}">${m}분</button>`).join('')}</div>`;
+
+  const shown = all.slice(0, u.limit);
+  let list = '';
+  for (const date of [...new Set(shown.map((r) => r.date))]) {
+    list += `<h3 class="dayhead"><span>${dayLabel(date)}</span><span>${K.fmt(sum(all.filter((r) => r.date === date)))}</span></h3>`
+      + rowsHtml(shown.filter((r) => r.date === date));
+  }
+  const date = u.date || t;
+  const monthRecs = all.filter((r) => r.date.startsWith(thisMonth()));
+  return `<form class="card" id="entry" novalidate>
+      <div class="formhead"><h2>${K.title}</h2>
+        <label class="date ${date === t ? '' : 'past'}">${date === t ? '오늘' : dayLabel(date)}<input type="date" value="${date}" max="${t}" aria-label="날짜 바꾸기"></label></div>
+      ${fields}<button class="primary">${K.add}</button>
+    </form>
+    <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
+      <div><small>이번 달</small><b>${K.fmt(sum(monthRecs))}</b></div></div>
+    ${list || `<p class="empty">${K.empty}</p>`}
+    ${all.length > u.limit ? '<button type="button" class="more" data-act="more">더 보기</button>' : ''}`;
+}
+
+function calendarView() {
+  const K = KINDS[kind], u = ui[kind], all = sorted(kind);
+  const recs = all.filter((r) => r.date.startsWith(u.month));
+  const [y, m] = u.month.split('-').map(Number);
+  const perDay = {};
+  for (const r of recs) perDay[r.date] = (perDay[r.date] || 0) + r.value;
+  const activeDays = Object.keys(perDay).length;
+
+  let cells = [...'일월화수목금토'].map((w, i) => `<span class="wd ${i ? '' : 'sun'}">${w}</span>`).join('')
+    + '<span></span>'.repeat(new Date(y, m - 1, 1).getDay());
+  for (let d = 1; d <= new Date(y, m, 0).getDate(); d++) {
+    const s = `${u.month}-${pad(d)}`, v = perDay[s];
+    cells += `<button type="button" data-act="day" data-day="${s}" class="${v ? 'has' : ''} ${s === today() ? 'today' : ''}"
+      aria-pressed="${s === u.day}" aria-label="${m}월 ${d}일${v ? ' ' + K.fmt(v) : ''}"><span class="n">${d}</span>${v ? `<span class="v">${K.short(v)}</span>` : ''}</button>`;
+  }
+
+  const groups = {};
+  for (const r of recs) { const g = K.group(r); groups[g] = groups[g] || { v: 0, n: 0 }; groups[g].v += r.value; groups[g].n++; }
+  const by = Object.entries(groups).sort((a, b) => b[1].v - a[1].v).map(([g, x]) =>
+    `<div class="stat"><span>${esc(g)}</span><b>${K.fmt(x.v)}<small>${x.n}${kind === 'expense' ? '건' : '회'}</small></b></div>`).join('');
+
+  // 보고 있는 달을 포함해 최근 6개월
+  const end = u.month > shiftMonth(thisMonth(), -6) && u.month <= thisMonth() ? thisMonth() : u.month;
+  const months = Array.from({ length: 6 }, (_, i) => shiftMonth(end, -i)).map((ym) =>
+    `<button type="button" class="stat ${ym === u.month ? 'on' : ''}" data-act="month" data-month="${ym}"><span>${monthLabel(ym)}</span><b>${
+      K.fmt(sum(all.filter((r) => r.date.startsWith(ym))))}</b></button>`).join('');
+
+  const dayRecs = u.day ? recs.filter((r) => r.date === u.day) : [];
+  const day = !u.day ? '' : `<h3 class="dayhead"><span>${dayLabel(u.day)}</span><span>${K.fmt(sum(dayRecs))}</span></h3>`
+    + (dayRecs.length ? rowsHtml(dayRecs) : '')
+    + (u.day <= today() ? `<button type="button" class="more" data-act="addday">이 날짜에 추가</button>` : '');
+
+  return `<section class="card cal">
+      <div class="month"><button type="button" data-act="month" data-month="${shiftMonth(u.month, -1)}" aria-label="이전 달">‹</button>
+        <h2>${monthLabel(u.month)}</h2>
+        <button type="button" data-act="month" data-month="${shiftMonth(u.month, 1)}" aria-label="다음 달">›</button></div>
+      <div class="total"><b>${K.fmt(sum(recs))}</b><small>${kind === 'expense' ? `${recs.length}건` : `${activeDays}일 운동`}</small></div>
+      <div class="grid">${cells}</div>
+    </section>${day}
+    ${by ? `<section class="card"><h2>${K.byTitle}</h2>${by}</section>` : ''}
+    <section class="card"><h2>월별 합계</h2>${months}</section>`;
+}
+
+function settingsView() {
+  const K = KINDS[kind];
+  return `<section class="card"><h2>${K.option}</h2>
+      <form class="addline" id="option"><label class="field"><input name="opt" maxlength="20" autocomplete="off"
+        placeholder="${K.optionHint}" aria-label="새 ${K.option}"></label><button>등록</button></form>
+      <ul class="rows">${data.options[kind].map((o, i) => `<li><div class="name">${esc(o)}</div>
+        <button type="button" class="del" data-act="delopt" data-i="${i}" aria-label="${esc(o)} 삭제">×</button></li>`).join('')}</ul>
+      <p class="hint">삭제해도 이미 입력한 기록은 그대로 남아요.</p></section>
+    <section class="card"><h2>백업</h2>
+      <p class="hint">기록은 이 기기에만 저장돼요. 가계부와 운동기록을 파일 하나로 보관하고 다시 불러올 수 있어요.</p>
+      <div class="two"><button type="button" data-act="export">백업 저장</button><button type="button" data-act="import">백업 불러오기</button></div>
+      <input type="file" id="file" accept=".json,application/json" hidden></section>`;
+}
+
+const VIEWS = { log: ['기록', logView], calendar: ['달력', calendarView], settings: ['설정', settingsView] };
+
+function render(toTop) {
+  document.body.dataset.kind = kind;
+  for (const b of document.querySelectorAll('.tabs button')) {
+    if (b.dataset.kind === kind) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+  }
+  const v = ui[kind].view;
+  $('#app').innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, [name]]) =>
+    `<button type="button" data-act="view" data-view="${k}" aria-pressed="${k === v}">${name}</button>`).join('')}</div>` + VIEWS[v][1]();
+  if (toTop) scrollTo(0, 0);
+}
+
+/* ---------- 알림 ---------- */
+let toastTimer, undoFn;
+function toast(msg, undo) {
+  const el = $('#toast');
+  $('span', el).textContent = msg;
+  $('button', el).hidden = !undo;
+  undoFn = undo;
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; undoFn = null; }, undo ? 6000 : 2500);
+}
+$('#toast button').onclick = () => {
+  const fn = undoFn;
+  $('#toast').hidden = true;
+  undoFn = null;
+  if (fn) { fn(); save(); render(); }
+};
+
+/** 배열에서 하나 지우고 되돌리기를 제공 */
+function removeWithUndo(arr, i, msg) {
+  if (i < 0) return;
+  const [gone] = arr.splice(i, 1);
+  save(); render();
+  toast(msg, () => arr.splice(Math.min(i, arr.length), 0, gone));
+}
+
+/* ---------- 동작 ---------- */
+const ACTIONS = {
+  view: (b) => { ui[kind].view = b.dataset.view; render(true); },
+  pick: (b) => { data.last[kind] = data.options[kind][b.dataset.i]; save(); render(); },
+  preset: (b) => { ui[kind].num = b.dataset.m; $('[name=num]').value = b.dataset.m; },
+  more: () => { ui[kind].limit += PAGE; render(); },
+  day: (b) => { ui[kind].day = b.dataset.day; render(); },
+  month: (b) => {
+    ui[kind].month = b.dataset.month;
+    ui[kind].day = b.dataset.month === thisMonth() ? today() : null;
+    render();
+  },
+  addday: () => { const u = ui[kind]; u.date = u.day === today() ? null : u.day; u.view = 'log'; render(true); },
+  del: (b) => {
+    const recs = data.records[kind];
+    removeWithUndo(recs, recs.findIndex((r) => r.id === b.dataset.id), '삭제했어요');
+  },
+  delopt: (b) => {
+    const opts = data.options[kind], name = opts[b.dataset.i];
+    removeWithUndo(opts, +b.dataset.i, `${name} 삭제했어요`);
+    if (data.last[kind] === name) { data.last[kind] = opts[0] || null; save(); }
+  },
+  export: exportData,
+  import: () => $('#file').click(),
+};
+
+document.addEventListener('click', (e) => {
+  const tab = e.target.closest('.tabs button');
+  if (tab) { kind = tab.dataset.kind; render(true); return; }
+  const b = e.target.closest('[data-act]');
+  if (b) { ACTIONS[b.dataset.act](b); return; }
+  if (e.target.type === 'date' && e.target.showPicker) { try { e.target.showPicker(); } catch (_) {} }
+});
+
+document.addEventListener('input', (e) => {
+  const el = e.target;
+  if (el.name === 'text') ui[kind].text = el.value;
+  if (el.name === 'num') {
+    const n = el.value.replace(/\D/g, '').slice(0, 10);
+    ui[kind].num = el.value = n ? Number(n).toLocaleString('ko-KR') : '';
+  }
+});
+
+document.addEventListener('change', (e) => {
+  if (e.target.type === 'date') {
+    const v = e.target.value;
+    ui[kind].date = isDate(v) && v < today() ? v : null;
+    render();
+  }
+  if (e.target.id === 'file') importData(e.target);
+});
+
+document.addEventListener('submit', (e) => {
+  e.preventDefault();
+  if (e.target.id === 'entry') addRecord();
+  if (e.target.id === 'option') addOption(e.target.opt);
+});
+
+function addRecord() {
+  const K = KINDS[kind], u = ui[kind], isExp = kind === 'expense', opt = data.last[kind];
+  const text = u.text.trim(), value = Number(u.num.replace(/\D/g, ''));
+  if (isExp && !text) { toast('항목을 입력해 주세요'); $('[name=text]').focus(); return; }
+  if (!opt) { toast(`설정에서 ${K.option}을 등록해 주세요`); return; }
+  if (!value) { toast(isExp ? '금액을 입력해 주세요' : '운동시간을 입력해 주세요'); $('[name=num]').focus(); return; }
+  if (value > K.max) { toast(isExp ? '금액이 너무 커요' : '하루 24시간(1,440분)까지 입력할 수 있어요'); $('[name=num]').focus(); return; }
+  const rec = { id: newId(), date: u.date || today(), name: isExp ? text : opt, value };
+  if (isExp) rec.method = opt;
+  data.records[kind].push(rec);
+  if (!save()) { data.records[kind].pop(); return; } // 입력 내용은 화면에 남겨 둠
+  Object.assign(u, { text: '', num: '', date: null });
+  document.activeElement.blur(); // 키보드 닫기
+  render();
+  toast(`${rec.name} ${K.fmt(value)} 추가했어요`);
+}
+
+function addOption(input) {
+  const name = input.value.trim(), opts = data.options[kind];
+  if (!name) { input.focus(); return; }
+  if (opts.includes(name)) { toast('이미 등록되어 있어요'); return; }
+  opts.push(name);
+  if (!data.last[kind]) data.last[kind] = name;
+  save(); render();
+}
+
+async function exportData() {
+  const file = new File([JSON.stringify(data, null, 2)], `lifelog-${today()}.json`, { type: 'application/json' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    try { await navigator.share({ files: [file] }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+async function importData(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  let next;
+  try { next = parseData(await file.text()); } catch (e) { toast('이 앱의 백업 파일이 아니에요'); return; }
+  const n = next.records.expense.length, w = next.records.workout.length;
+  if (!confirm(`지금 기록을 모두 지우고 백업으로 바꿀까요?\n백업 내용: 지출 ${n}건, 운동 ${w}건`)) return;
+  const prev = data;
+  data = next;
+  if (!save()) { data = prev; return; }
+  render();
+  toast('백업을 불러왔어요');
+}
+
+/* 자정을 넘겨 다시 열었을 때 '오늘'을 새로 계산 */
+let shownDay = today();
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || shownDay === today()) return;
+  const old = shownDay;
+  shownDay = today();
+  for (const u of Object.values(ui)) if (u.day === old) { u.day = shownDay; u.month = thisMonth(); }
+  render();
+});
+
+render();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

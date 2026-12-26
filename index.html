@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>가계부 · 운동</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="내 기록">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#f3f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#141615" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="app"></main>
+<nav class="tabs" aria-label="주 메뉴">
+  <button type="button" data-kind="expense">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7.5A2.5 2.5 0 0 1 6.5 5H17v3M4 7.5V17a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a2 2 0 0 0-2-2H4.5M16 13.5h.01"/></svg>
+    가계부
+  </button>
+  <button type="button" data-kind="workout">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 6v12M17 6v12M4 9v6M20 9v6M7 12h10"/></svg>
+    운동기록
+  </button>
+</nav>
+<div id="toast" role="status" aria-live="polite" hidden><span></span><button type="button">되돌리기</button></div>
+<script src="app.js"></script>
+</body>
+</html>
