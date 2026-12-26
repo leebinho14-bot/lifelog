@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 3; // 설정 화면에 표시
+const VERSION = 4; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -125,8 +125,8 @@ function logView() {
   const num = `<label class="field"><input class="num" name="num" inputmode="numeric" autocomplete="off"
     placeholder="${isExp ? '금액' : '운동시간'}" aria-label="${isExp ? '금액' : '운동시간(분)'}" value="${esc(u.num)}"><span>${isExp ? '원' : '분'}</span></label>`;
   const fields = isExp
-    ? `<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
-        placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>${chips}`
+    ? `${chips}<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
+        placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>`
     : `${chips}<div class="fields">${num}</div><div class="presets">${[30, 45, 60, 90].map((m) =>
         `<button type="button" data-act="preset" data-m="${m}">${m}분</button>`).join('')}</div>`;
 
