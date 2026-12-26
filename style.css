@@ -119,6 +119,13 @@ main {
 .tabs [aria-current="page"] { color: var(--accent); }
 .tabs svg { display: block; width: 25px; height: 25px; margin: 0 auto 2px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
+/* 삭제 확인창 */
+#ask { width: min(320px, calc(100% - 48px)); padding: 22px 20px 20px; border: 0; border-radius: 18px; background: var(--card); color: var(--ink); text-align: center; }
+#ask::backdrop { background: rgb(0 0 0 / .45); }
+#ask h2 { font-size: 18px; }
+#ask p { margin: 6px 0 18px; color: var(--sub); overflow-wrap: anywhere; }
+#ask .danger { background: #c22f2f; color: #fff; }
+
 #toast {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(env(safe-area-inset-bottom) + 70px);
   display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100% - 32px);

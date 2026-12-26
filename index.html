@@ -29,6 +29,11 @@
   </button>
 </nav>
 <div id="toast" role="status" aria-live="polite" hidden><span></span><button type="button">되돌리기</button></div>
+<dialog id="ask" aria-labelledby="ask-title" aria-describedby="ask-text">
+  <h2 id="ask-title">삭제할까요?</h2>
+  <p id="ask-text"></p>
+  <div class="two"><button type="button" class="cancel" autofocus>취소</button><button type="button" class="danger">삭제</button></div>
+</dialog>
 <script src="app.js"></script>
 </body>
 </html>

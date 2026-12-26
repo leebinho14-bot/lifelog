@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 4; // 설정 화면에 표시
+const VERSION = 5; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -246,6 +246,20 @@ function removeWithUndo(arr, i, msg) {
   toast(msg, () => arr.splice(Math.min(i, arr.length), 0, gone));
 }
 
+/** 삭제 확인창. '삭제'를 눌렀을 때만 onYes 실행 */
+function askDelete(text, onYes) {
+  const dlg = $('#ask');
+  $('#ask-text').textContent = text;
+  // close 이벤트는 늦게 올 수 있어, 버튼을 누른 순간 바로 처리
+  $('.danger', dlg).onclick = () => { dlg.close(); onYes(); };
+  dlg.showModal();
+}
+$('#ask .cancel').onclick = () => $('#ask').close();
+$('#ask').addEventListener('click', (e) => { if (e.target.id === 'ask') { // 창 바깥을 누르면 취소
+  const r = e.target.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) e.target.close();
+} });
+
 /* ---------- 동작 ---------- */
 const ACTIONS = {
   view: (b) => { ui[kind].view = b.dataset.view; render(true); },
@@ -260,13 +274,15 @@ const ACTIONS = {
   },
   addday: () => { const u = ui[kind]; u.date = u.day === today() ? null : u.day; u.view = 'log'; render(true); },
   del: (b) => {
-    const recs = data.records[kind];
-    removeWithUndo(recs, recs.findIndex((r) => r.id === b.dataset.id), '삭제했어요');
+    const recs = data.records[kind], rec = recs.find((r) => r.id === b.dataset.id);
+    if (rec) askDelete(`${rec.name} · ${KINDS[kind].fmt(rec.value)}`, () => removeWithUndo(recs, recs.indexOf(rec), '삭제했어요'));
   },
   delopt: (b) => {
     const opts = data.options[kind], name = opts[b.dataset.i];
-    removeWithUndo(opts, +b.dataset.i, `${name} 삭제했어요`);
-    if (data.last[kind] === name) { data.last[kind] = opts[0] || null; save(); }
+    askDelete(`${KINDS[kind].option} · ${name}`, () => {
+      removeWithUndo(opts, opts.indexOf(name), `${name} 삭제했어요`);
+      if (data.last[kind] === name) { data.last[kind] = opts[0] || null; save(); }
+    });
   },
   export: exportData,
   import: () => $('#file').click(),
