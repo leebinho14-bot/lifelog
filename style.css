@@ -69,6 +69,7 @@ main {
 progress { width: 100%; height: 8px; margin: 16px 0; accent-color: var(--accent); }
 .note { margin: 10px 4px 0; }
 .gap { margin-top: 16px; }
+.warn { margin: 12px 0 0; padding: 12px 14px; border-radius: 12px; background: var(--card); color: var(--sun); font-size: 14px; font-weight: 600; }
 .pick { padding: 0 14px; justify-content: space-between; font-size: 15px; color: var(--sub); }
 .pick select { font: inherit; font-size: 16px; font-weight: 700; color: var(--ink); height: 48px; border: 0; background: none; max-width: 70%; }
 .rows li:has(.edit) { flex-wrap: wrap; }

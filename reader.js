@@ -18,6 +18,19 @@ function toGray(rgba) {
   return g;
 }
 
+/** 글자일 수 없는 긴 세로 획(스크롤 막대, ↑ 버튼 등)을 지운다. 남겨 두면 옆 줄의 금액과 한 덩어리로 묶인다 */
+function eraseBars(g, w, h) {
+  const min = Math.max(80, w * 0.09);
+  for (let x = 0; x < w; x++) {
+    let from = 0;
+    for (let y = 0; y <= h; y++) {
+      if (y < h && g[y * w + x] < 235) continue; // 흐린 막대도 포함
+      if (y - from >= min) for (let k = from; k < y; k++) g[k * w + x] = 255;
+      from = y + 1;
+    }
+  }
+}
+
 /** 여백을 따라 가로·세로로 번갈아 잘라 글자 줄 조각을 찾는다 → [{x0,y0,x1,y1}] */
 function findSegments(g, w, h) {
   const out = [];
@@ -88,6 +101,7 @@ function decode(out, dims, dict, inp) {
 
 /** 그림 한 장 → [{y, words:[{text, x0, x1}]}]. run(입력) → {data, dims} */
 async function readLines(g, w, h, dict, run, onProgress = () => {}) {
+  eraseBars(g, w, h);
   const segs = findSegments(g, w, h), rows = [];
   for (let i = 0; i < segs.length; i++) {
     const s = segs[i], inp = toInput(g, w, h, s), out = await run(inp);

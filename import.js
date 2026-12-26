@@ -15,16 +15,22 @@ const cleanName = (s) => s.replace(/^[_\-.·ㆍ|\s]+|[_\-.·ㆍ|\s]+$/g, '').sli
 /** 줄 오른쪽 끝의 금액을 떼어 낸다 → {sign, value, exact, left} 또는 null */
 function takeAmount(row, width) {
   for (let i = row.words.length - 1; i >= 0 && i >= row.words.length - 3; i--) {
-    const w = row.words[i];
-    const m = w.text.replace(/\s/g, '').match(/^([+\-–—−]?)(\d[\d,.?]*)\D{0,2}$/);
-    if (!m || w.x1 < width * 0.75) continue;
-    const digits = m[2].replace(/\D/g, '');
-    return {
-      sign: m[1] === '+' ? 1 : m[1] ? -1 : 0, value: Number(digits),
-      exact: /^\d{1,3}([,.]\d{3})*$/.test(m[2]), left: row.words.slice(0, i),
-    };
+    const w = row.words[i], left = row.words.slice(0, i);
+    if (w.x1 < width * 0.75) continue;
+    // 이름이 길면 "가게이름-142,000원"처럼 한 덩어리로 읽히므로 이름과 금액을 나눈다
+    const m = w.text.replace(/\s/g, '').match(/^([+\-–—−]?)(\d[\d,.?]*)\D{0,2}$/)
+      || w.text.match(/^()(\d{1,3}(?:[,.]\d{3})+)\D{0,2}$/);
+    if (m) return amountOf(m[1], m[2], left);
+    const j = w.text.match(/^(.*?)\s*([+\-–—−]?)\s*(\d{1,3}(?:[,.]\d{3})+|(?<=[+\-–—−]\s*)\d{1,3})\s*원?\D?$/);
+    if (j && j[1]) return amountOf(j[2], j[3], [...left, { ...w, text: j[1] }]);
   }
   return null;
+}
+function amountOf(sign, text, left) {
+  return {
+    sign: sign === '+' ? 1 : sign ? -1 : 0, value: Number(text.replace(/\D/g, '')),
+    exact: /^\d{1,3}([,.]\d{3})*$/.test(text), left,
+  };
 }
 
 /** 연도가 없는 월·일 → 오늘 이전의 가장 가까운 날짜 */
@@ -36,51 +42,78 @@ function guessDate(m, d, now) {
   return t.getMonth() === m - 1 && t.getDate() === d ? `${y}-${p(m)}-${p(d)}` : null;
 }
 
-/** rows: [{y, words:[{text,x0,x1}]}] → 거래 목록 (입금 포함, 사진 순서대로) */
+/** rows: [{y, words:[{text,x0,x1}]}] → 거래 목록 (입금 포함, 사진 순서대로).
+    일부만 읽힌 거래도 버리지 않는다: 이름은 '', 금액은 0, 날짜는 null로 남긴다 */
 function parseRows(rows, width, now) {
   const items = [];
-  let cur = null, day = null;
+  let cur = null, day = null, lone = null;
+  const start = (it) => { cur = { date: null, time: null, name: '', value: 0, sign: 0, bal: null, ...it }; items.push(cur); };
   for (const row of [...rows].sort((a, b) => a.y - b.y)) {
     const flat = row.words.map((w) => w.text).join('').replace(/\s/g, '');
-    let m;
+    const at = flat.search(/\d{2}:\d{2}:\d{2}/), time = at >= 0 ? flat.slice(at, at + 8) : null;
     // 국민: "11.25 20:24:53 | 자동출금" 다음 줄들에 이름, 금액, 잔액
-    if ((m = flat.match(/^(?:20\d\d\.)?(\d{1,2})\.(\d{2})\.?(\d{2}:\d{2}:\d{2})/))) {
-      cur = { src: 'kb', date: guessDate(+m[1], +m[2], now), time: m[3], name: '', value: 0, sign: 0, bal: null };
-      items.push(cur);
+    if (time && at >= 3) {
+      const m = flat.slice(0, at).match(/(\d{1,2})\D?(\d{2})\D?$/);
+      start({ src: 'kb', date: m ? guessDate(+m[1], +m[2], now) : null, time });
       continue;
     }
     // 신한: "12월 26일" 아래에 "이름 금액" / "시각 · 종류 잔액"
-    if ((m = flat.match(/^(\d{1,2})월(\d{1,2})[일익]?$/))) { day = guessDate(+m[1], +m[2], now); cur = null; continue; }
+    const h = flat.match(/^(\d{1,2})월(\d{1,2})\D?$/);
+    if (h) { day = guessDate(+h[1], +h[2], now); cur = lone = null; continue; }
 
     const amt = takeAmount(row, width);
     if (cur && cur.src === 'kb') {
       if (!amt) { if (!cur.name) cur.name = cleanName(joinWords(row.words)); }
       else if (!cur.value) { cur.value = amt.value; cur.sign = amt.sign; }
-      else if (cur.bal === null) { cur.bal = amt.exact ? amt.value : null; cur = null; }
-      continue;
-    }
-    const time = (flat.match(/^(\d{2}:\d{2}:\d{2})/) || [])[1];
-    if (cur && (time || (amt && !amt.sign))) { // 둘째 줄
-      cur.time = time || null;
+      else { cur.bal = amt.exact ? amt.value : null; cur = null; }
+    } else if (time || (cur && amt && !amt.sign && !amt.left.length)) { // 신한 둘째 줄
+      if (!cur) start({ src: 'sh', date: day, name: lone || '' }); // 첫 줄에서 금액을 못 읽음
+      cur.time = time;
       cur.bal = amt && amt.exact ? amt.value : null;
-      cur.done = true;
+      cur = lone = null;
+    } else if (amt && amt.left.length) {
+      start({ src: 'sh', date: day, name: cleanName(joinWords(amt.left)), value: amt.value, sign: amt.sign });
+    } else {
       cur = null;
-    } else if (amt && !time && amt.left.length) {
-      cur = { src: 'sh', date: day, time: null, name: cleanName(joinWords(amt.left)), value: amt.value, sign: amt.sign, bal: null };
-      items.push(cur);
+      lone = cleanName(joinWords(row.words));
     }
   }
-  const good = items.filter((it) => it.value > 0 && (it.src === 'kb' || it.done));
-  // 잔액 차이로 검산: 바로 아래(이전) 거래와 비교
-  good.forEach((it, i) => {
-    const prev = good[i + 1];
-    if (prev && it.bal !== null && prev.bal !== null) {
-      const diff = it.bal - prev.bal;
-      if (!it.sign) it.sign = Math.sign(diff);
-      if (Math.abs(diff) !== it.value) it.check = true;
+  const good = items.filter((it) => it.date || it.time); // 목록 위의 계좌 잔액 등은 제외
+  // '출금'만 보는 화면에서는 숨은 입금 때문에 잔액이 비는 것이 정상
+  const all = good.some((it) => it.sign > 0) || rows.some((row) => /전체/.test(row.words.map((w) => w.text).join('')));
+  checkBalances(good, all);
+  return good.map(({ src, date, time, name, value, bal, sign, check, hint }) => (
+    { src, date, time, name, value, bal, income: sign > 0, check: !!check || !value || !name, hint: hint || 0 }));
+}
+
+/** 잔액이 읽힌 두 거래 사이에서 금액 합계를 검산한다. 거래는 최신순:
+    이전 잔액 = 지금 잔액 + 지출. 안 맞으면 check, 잔액으로 계산한 금액은 hint.
+    all이 거짓이면(입금이 숨은 목록) 지출이 모자란 쪽만 문제로 본다 */
+function checkBalances(list, all) {
+  const gapOf = (a, b) => list[b].bal - list[a].bal - list.slice(a, b).reduce((t, p) => t + (p.sign > 0 ? -p.value : p.value), 0);
+  // 위아래와 반대 방향으로 동시에 어긋나면 그 사이의 잔액을 잘못 읽은 것 → 못 읽은 셈 친다
+  const known = list.map((_, k) => k).filter((k) => list[k].bal !== null);
+  for (let k = 1; k + 1 < known.length; k++) {
+    const g1 = gapOf(known[k - 1], known[k]), g2 = gapOf(known[k], known[k + 1]);
+    if (g1 * g2 < 0 && Math.abs(g1 + g2) < Math.min(Math.abs(g1), Math.abs(g2))) { list[known[k]].bal = null; known.splice(k, 1); k--; }
+  }
+  let i = -1;
+  list.forEach((it, j) => {
+    if (it.bal === null) return;
+    if (i >= 0) {
+      const part = list.slice(i, j), diff = it.bal - list[i].bal; // 양수 = 지출
+      if (part.length === 1 && !part[0].sign && Math.abs(diff) === part[0].value) part[0].sign = -Math.sign(diff);
+      const gap = gapOf(i, j);
+      if (gap > 0 || (gap && all)) {
+        // 금액이 비었거나 잔액이 가려진 거래가 틀렸을 가능성이 크다
+        const bad = part.find((p) => !p.value) || part.find((p) => p.bal === null) || part[0];
+        const real = (bad.sign > 0 ? -bad.value : bad.value) + gap;
+        bad.check = true;
+        if (!bad.value) { bad.value = Math.abs(real); bad.sign = -Math.sign(real); } else bad.hint = Math.abs(real);
+      }
     }
+    i = j;
   });
-  return good.map(({ src, date, time, name, value, bal, sign, check }) => ({ src, date, time, name, value, bal, income: sign > 0, check: !!check }));
 }
 
 /** 여러 장에 겹쳐 찍힌 같은 거래는 하나로 */
@@ -89,9 +122,12 @@ function mergeItems(lists) {
   for (const list of lists) {
     const seen = [...out]; // 같은 사진 안에서는 합치지 않는다
     for (const it of list) {
-      const same = seen.find((o) => o.src === it.src && o.value === it.value && (!o.date || !it.date || o.date === it.date)
+      const same = seen.find((o) => o.src === it.src && (o.value === it.value || !o.value || !it.value) && (!o.date || !it.date || o.date === it.date)
         && (o.time && it.time ? o.time === it.time : o.bal !== null && it.bal !== null ? o.bal === it.bal : o.name === it.name));
-      if (same) { same.date = same.date || it.date; same.time = same.time || it.time; } else out.push(it);
+      if (!same) { out.push(it); continue; }
+      // 한쪽이 잘리거나 가려졌으면 더 잘 읽힌 쪽을 쓴다
+      if (same.check && !it.check) Object.assign(same, { ...it, date: it.date || same.date });
+      else { same.date = same.date || it.date; same.time = same.time || it.time; }
     }
   }
   return out;
@@ -131,7 +167,7 @@ function loadOcr() {
     const net = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'], logSeverityLevel: 3 });
     const run = async (inp) => {
       const res = await net.run({ [net.inputNames[0]]: new ort.Tensor('float32', inp.data, inp.dims) });
-      await new Promise((r) => setTimeout(r)); // 진행 막대가 움직이도록 화면에 양보
+      await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); }); // 진행 막대가 움직이도록 화면에 양보
       return res[net.outputNames[0]];
     };
     return { dict, run };
@@ -172,7 +208,7 @@ async function readImages(files, onProgress, alive = () => true) {
 /* ---------- 화면 ---------- */
 let imp = null; // {run, busy, items, income}
 const srcMethod = (src) => (data.importMethod && data.importMethod[src]) || SOURCES[src].method;
-const isOn = (it) => (it.on === undefined ? !it.dup : it.on);
+const isOn = (it) => (it.on === undefined ? !it.dup && !!(it.name || it.value) : it.on);
 
 function importView() {
   if (!imp || imp.busy) {
@@ -183,6 +219,7 @@ function importView() {
   }
   markDuplicates(imp.items, data.records.expense);
   const on = imp.items.filter(isOn), dups = imp.items.filter((it) => it.dup).length;
+  const doubt = imp.items.filter((it) => it.check && !it.dup).length;
   const groups = Object.keys(SOURCES).filter((s) => imp.items.some((it) => it.src === s)).map((s) => {
     const method = srcMethod(s), opts = [...new Set([...data.options.expense, SOURCES[s].method, method])];
     return `<section class="card"><h2>${SOURCES[s].title}</h2>
@@ -192,6 +229,7 @@ function importView() {
   }).join('');
   return `<div class="sums"><div><small>사진에서 찾은 지출</small><b>${imp.items.length}건</b></div>
       <div><small>추가할 금액</small><b>${won(sum(on))}</b></div></div>
+    ${doubt ? `<p class="warn">확인이 필요한 거래가 ${doubt}건 있어요. 빨간 글씨로 표시한 거래를 캡처와 비교해 주세요.</p>` : ''}
     <p class="hint note">${[dups && `이미 입력한 것으로 보이는 ${dups}건은 빼 두었어요.`, imp.income && `입금 ${imp.income}건은 제외했어요.`,
       '틀린 곳은 눌러서 고쳐 주세요. 고친 이름은 다음에도 적용돼요.'].filter(Boolean).join(' ')}</p>
     ${groups}
@@ -201,7 +239,8 @@ function importView() {
 
 function importRow(it, i) {
   const note = !it.date ? '<em>날짜를 넣어 주세요</em>' : dayLabel(it.date)
-    + (it.dup ? ` · 이미 있음 (${esc(it.dup)})` : it.check ? ' · <em>금액 확인</em>' : '');
+    + (it.dup ? ` · 이미 있음 (${esc(it.dup)})` : !it.check ? ''
+      : ` · <em>${!it.name ? '이름 확인' : !it.hint ? '금액 확인' : `잔액으로 계산하면 ${won(it.hint)}`}</em>`);
   return `<li class="${isOn(it) ? '' : 'off'}"><input type="checkbox" data-pick="${i}" ${isOn(it) ? 'checked' : ''} aria-label="${esc(it.name)} 추가">
     <button type="button" class="edit" data-act="imp-edit" data-i="${i}" aria-expanded="${!!it.open}">
       <span class="name">${esc(it.name) || '이름 없음'}<small>${note}</small></span><span class="val">${won(it.value)}</span></button>
@@ -230,7 +269,7 @@ async function startImport(files) {
   const spend = merged.filter((it) => !it.income), fix = data.nameFix || {};
   for (const it of spend) { // 전에 고친 적 있는 이름은 자동으로 고쳐 준다
     it.read = it.name;
-    if (Object.hasOwn(fix, it.read)) it.name = fix[it.read];
+    if (it.read && Object.hasOwn(fix, it.read)) it.name = fix[it.read];
   }
   if (!spend.length) {
     closeImport();
@@ -264,7 +303,7 @@ function addImported() {
   });
   for (const r of recs) if (!data.options.expense.includes(r.method)) data.options.expense.push(r.method);
   data.nameFix = { ...data.nameFix };
-  for (const it of on) { if (it.name.trim() !== it.read) data.nameFix[it.read] = it.name.trim(); else delete data.nameFix[it.read]; }
+  for (const it of on) { if (!it.read) continue; if (it.name.trim() !== it.read) data.nameFix[it.read] = it.name.trim(); else delete data.nameFix[it.read]; }
   data.records.expense.push(...recs.reverse()); // 최근 거래가 목록 위로 오게
   if (!save()) { data = JSON.parse(before); return; }
   closeImport();
@@ -279,8 +318,8 @@ function importChange(el) {
   if (el.dataset.pick) { imp.items[el.dataset.pick].on = el.checked; render(); return true; }
   if (!el.dataset.f) return false;
   const it = imp.items[el.dataset.i];
-  if (el.dataset.f === 'name') it.name = el.value.trim();
-  if (el.dataset.f === 'value') { it.value = Number(el.value.replace(/\D/g, '').slice(0, 10)); it.check = false; }
+  if (el.dataset.f === 'name') { it.name = el.value.trim(); if (it.value && !it.hint) it.check = !it.name; }
+  if (el.dataset.f === 'value') { it.value = Number(el.value.replace(/\D/g, '').slice(0, 10)); it.hint = 0; it.check = !it.value || !it.name; }
   if (el.dataset.f === 'date') it.date = isDate(el.value) && el.value <= today() ? el.value : null;
   // 다음 칸을 누르는 도중에 화면을 갈아 끼우지 않도록 한 박자 뒤에
   setTimeout(() => {
