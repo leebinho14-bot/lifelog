@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 5; // 설정 화면에 표시
+const VERSION = 6; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -86,18 +86,18 @@ const minsShort = (n) => (n < 60 ? `${n}분` : `${Math.floor(n / 60)}:${pad(n % 
 /* ---------- 탭별 차이 ---------- */
 const KINDS = {
   expense: {
-    title: '지출 입력', add: '지출 추가', option: '지출방법', optionHint: '예: 신한체크, 현금',
+    label: '가계부', unit: '건', title: '지출 입력', add: '지출 추가', option: '지출방법', optionHint: '예: 신한체크, 현금',
     fmt: won, short: wonShort, group: (r) => r.method, byTitle: '지출방법별',
     empty: '아직 지출 기록이 없어요.<br>위에서 첫 지출을 입력해 보세요.', max: 9999999999,
   },
   workout: {
-    title: '운동 입력', add: '운동 추가', option: '운동항목', optionHint: '예: 헬스, 러닝',
+    label: '운동기록', unit: '회', title: '운동 입력', add: '운동 추가', option: '운동항목', optionHint: '예: 헬스, 러닝',
     fmt: mins, short: minsShort, group: (r) => r.name, byTitle: '운동항목별',
     empty: '아직 운동 기록이 없어요.<br>위에서 첫 운동을 입력해 보세요.', max: 1440,
   },
 };
 
-const newUi = () => ({ view: 'log', limit: PAGE, date: null, month: thisMonth(), day: today(), text: '', num: '' });
+const newUi = () => ({ view: 'log', limit: PAGE, date: null, month: thisMonth(), share: thisMonth(), day: today(), text: '', num: '' });
 const ui = { expense: newUi(), workout: newUi() };
 let kind = 'expense';
 
@@ -192,14 +192,37 @@ function calendarView() {
     <section class="card"><h2>월별 합계</h2>${months}</section>`;
 }
 
+/** 한 달 이력을 메신저로 보낼 글로 만든다 (날짜 빠른 순) */
+function monthText(k, ym) {
+  const K = KINDS[k], recs = sorted(k).filter((r) => r.date.startsWith(ym)).reverse();
+  const groups = {};
+  for (const r of recs) groups[K.group(r)] = (groups[K.group(r)] || 0) + r.value;
+  const lines = [`[${K.label}] ${monthLabel(ym)}`, `합계 ${K.fmt(sum(recs))} (${recs.length}${K.unit})`, '', `■ ${K.byTitle}`];
+  for (const [g, v] of Object.entries(groups).sort((a, b) => b[1] - a[1])) lines.push(`${g} ${K.fmt(v)}`);
+  lines.push('', '■ 날짜별');
+  for (const date of new Set(recs.map((r) => r.date))) {
+    const day = recs.filter((r) => r.date === date), [y, m, d] = date.split('-').map(Number);
+    lines.push(`${m}/${d}(${'일월화수목금토'[new Date(y, m - 1, d).getDay()]}) ${K.fmt(sum(day))}`);
+    for (const r of day) lines.push(`- ${r.name} ${K.fmt(r.value)}${r.method ? ` · ${r.method}` : ''}`);
+  }
+  return lines.join('\n');
+}
+
 function settingsView() {
-  const K = KINDS[kind];
+  const K = KINDS[kind], sm = ui[kind].share;
+  const sr = data.records[kind].filter((r) => r.date.startsWith(sm));
   return `<section class="card"><h2>${K.option}</h2>
       <form class="addline" id="option"><label class="field"><input name="opt" maxlength="20" autocomplete="off"
         placeholder="${K.optionHint}" aria-label="새 ${K.option}"></label><button>등록</button></form>
       <ul class="rows">${data.options[kind].map((o, i) => `<li><div class="name">${esc(o)}</div>
         <button type="button" class="del" data-act="delopt" data-i="${i}" aria-label="${esc(o)} 삭제">×</button></li>`).join('')}</ul>
       <p class="hint">삭제해도 이미 입력한 기록은 그대로 남아요.</p></section>
+    <section class="card"><h2>월별 이력 공유</h2>
+      <p class="hint">고른 달의 ${K.label} 합계와 내역을 카카오톡이나 메시지로 보내요.</p>
+      <div class="month"><button type="button" data-act="share-month" data-month="${shiftMonth(sm, -1)}" aria-label="이전 달">‹</button>
+        <h3>${monthLabel(sm)}<small>${sr.length ? `${K.fmt(sum(sr))} · ${sr.length}${K.unit}` : '기록 없음'}</small></h3>
+        <button type="button" data-act="share-month" data-month="${shiftMonth(sm, 1)}" aria-label="다음 달" ${sm >= thisMonth() ? 'disabled' : ''}>›</button></div>
+      <button type="button" class="primary" data-act="share" ${sr.length ? '' : 'disabled'}>공유하기</button></section>
     <section class="card"><h2>백업</h2>
       <p class="hint">기록은 이 기기에만 저장돼요. 가계부와 운동기록을 파일 하나로 보관하고 다시 불러올 수 있어요.</p>
       <div class="two"><button type="button" data-act="export">백업 저장</button><button type="button" data-act="import">백업 불러오기</button></div>
@@ -284,6 +307,8 @@ const ACTIONS = {
       if (data.last[kind] === name) { data.last[kind] = opts[0] || null; save(); }
     });
   },
+  'share-month': (b) => { ui[kind].share = b.dataset.month; render(); },
+  share: shareMonth,
   export: exportData,
   import: () => $('#file').click(),
 };
@@ -344,6 +369,16 @@ function addOption(input) {
   opts.push(name);
   if (!data.last[kind]) data.last[kind] = name;
   save(); render();
+}
+
+async function shareMonth() {
+  const text = monthText(kind, ui[kind].share);
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; } catch (e) { if (e.name === 'AbortError') return; }
+  }
+  // 공유 창을 쓸 수 없는 기기에서는 복사
+  try { await navigator.clipboard.writeText(text); toast('복사했어요. 메신저에 붙여넣어 주세요'); }
+  catch (e) { toast('공유하지 못했어요. 다시 시도해 주세요'); }
 }
 
 async function exportData() {

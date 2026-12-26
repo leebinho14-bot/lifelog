@@ -84,6 +84,10 @@ main {
 .month { display: flex; align-items: center; justify-content: space-between; }
 .month h2 { font-size: 18px; }
 .month button { width: 44px; height: 44px; font-size: 24px; color: var(--accent); }
+.month h3 { font-size: 17px; text-align: center; }
+.month small { display: block; color: var(--sub); font-size: 14px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.month + .primary { margin-top: 10px; }
+button:disabled { opacity: .35; cursor: default; }
 .total { text-align: center; margin-bottom: 12px; }
 .total b { font-size: 28px; font-variant-numeric: tabular-nums; }
 .total small { display: block; color: var(--sub); font-size: 14px; }
