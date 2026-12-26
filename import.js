@@ -1,6 +1,6 @@
 'use strict';
 /* 은행 앱 캡처에서 지출을 한꺼번에 가져오기.
-   글자 인식(Tesseract.js, ocr 폴더)은 기기 안에서만 돌고 사진은 어디로도 보내지 않는다. */
+   글자 인식(reader.js, ocr 폴더)은 기기 안에서만 돌고 사진은 어디로도 보내지 않는다. */
 
 const SOURCES = {
   kb: { title: '국민은행 내역', method: '국민(카카오페이)' },
@@ -9,22 +9,14 @@ const SOURCES = {
 
 /* ---------- 인식 결과 해석 (화면과 무관한 순수 함수) ---------- */
 
-/** 한글은 글자마다 따로 인식되므로, 사진의 실제 빈틈(gaps)이 있는 곳만 띄어 쓴다 */
-function joinWords(words, gaps = []) {
-  const mid = (w) => (w.x0 + w.x1) / 2;
-  return words.reduce((s, w, i) => s + (i && gaps.some(([a, b]) => mid(words[i - 1]) < a && b < mid(w)) ? ' ' : '') + w.text, '');
-}
-
-function cleanName(s) {
-  return s.replace(/^8[(<]\s*(?=바로|카드)/, 'BC').replace(/^씨유\s*\([^)]{0,4}\)/, '씨유(CU)')
-    .replace(/^[_\-.·ㆍ|\s]+|[_\-.·ㆍ|\s]+$/g, '').slice(0, 50);
-}
+const joinWords = (words) => words.map((w) => w.text).join(' ');
+const cleanName = (s) => s.replace(/^[_\-.·ㆍ|\s]+|[_\-.·ㆍ|\s]+$/g, '').slice(0, 50);
 
 /** 줄 오른쪽 끝의 금액을 떼어 낸다 → {sign, value, exact, left} 또는 null */
 function takeAmount(row, width) {
   for (let i = row.words.length - 1; i >= 0 && i >= row.words.length - 3; i--) {
     const w = row.words[i];
-    const m = w.text.match(/^([+\-–—−]?)(\d[\d,.?]*)\D{0,2}$/);
+    const m = w.text.replace(/\s/g, '').match(/^([+\-–—−]?)(\d[\d,.?]*)\D{0,2}$/);
     if (!m || w.x1 < width * 0.75) continue;
     const digits = m[2].replace(/\D/g, '');
     return {
@@ -44,7 +36,7 @@ function guessDate(m, d, now) {
   return t.getMonth() === m - 1 && t.getDate() === d ? `${y}-${p(m)}-${p(d)}` : null;
 }
 
-/** rows: [{y, gaps:[[시작,끝]], words:[{text,x0,x1}]}] → 거래 목록 (입금 포함, 사진 순서대로) */
+/** rows: [{y, words:[{text,x0,x1}]}] → 거래 목록 (입금 포함, 사진 순서대로) */
 function parseRows(rows, width, now) {
   const items = [];
   let cur = null, day = null;
@@ -62,7 +54,7 @@ function parseRows(rows, width, now) {
 
     const amt = takeAmount(row, width);
     if (cur && cur.src === 'kb') {
-      if (!amt) { if (!cur.name) cur.name = cleanName(joinWords(row.words, row.gaps)); }
+      if (!amt) { if (!cur.name) cur.name = cleanName(joinWords(row.words)); }
       else if (!cur.value) { cur.value = amt.value; cur.sign = amt.sign; }
       else if (cur.bal === null) { cur.bal = amt.exact ? amt.value : null; cur = null; }
       continue;
@@ -74,7 +66,7 @@ function parseRows(rows, width, now) {
       cur.done = true;
       cur = null;
     } else if (amt && !time && amt.left.length) {
-      cur = { src: 'sh', date: day, time: null, name: cleanName(joinWords(amt.left, row.gaps)), value: amt.value, sign: amt.sign, bal: null };
+      cur = { src: 'sh', date: day, time: null, name: cleanName(joinWords(amt.left)), value: amt.value, sign: amt.sign, bal: null };
       items.push(cur);
     }
   }
@@ -118,89 +110,63 @@ function markDuplicates(items, recs) {
 }
 
 /* ---------- 글자 인식 ---------- */
-let ocrLib;
+let ocrReady;
+/** 인식기와 모델을 한 번만 불러온다 (처음에는 내려받느라 시간이 걸림) */
 function loadOcr() {
-  ocrLib = ocrLib || new Promise((ok, no) => {
-    const s = document.createElement('script');
-    s.src = 'ocr/tesseract.min.js';
-    s.onload = ok;
-    s.onerror = () => { ocrLib = null; s.remove(); no(new Error('ocr')); };
-    document.head.append(s);
-  });
-  return ocrLib;
+  ocrReady = ocrReady || (async () => {
+    const base = new URL('ocr/', location.href).href;
+    const get = async (f) => { const r = await fetch(base + f); if (!r.ok) throw new Error(f); return r; };
+    await new Promise((ok, no) => {
+      const s = document.createElement('script');
+      s.src = base + 'ort.wasm.min.js';
+      s.onload = ok;
+      s.onerror = () => { s.remove(); no(new Error('ort')); };
+      document.head.append(s);
+    });
+    ort.env.wasm.wasmPaths = base;
+    ort.env.wasm.numThreads = 1;
+    ort.env.logLevel = 'error';
+    const [dict, model] = await Promise.all([get('dict.json').then((r) => r.json()),
+      get('korean_PP-OCRv5_mobile_rec.onnx').then((r) => r.arrayBuffer())]);
+    const net = await ort.InferenceSession.create(new Uint8Array(model), { executionProviders: ['wasm'], logSeverityLevel: 3 });
+    const run = async (inp) => {
+      const res = await net.run({ [net.inputNames[0]]: new ort.Tensor('float32', inp.data, inp.dims) });
+      await new Promise((r) => setTimeout(r)); // 진행 막대가 움직이도록 화면에 양보
+      return res[net.outputNames[0]];
+    };
+    return { dict, run };
+  })();
+  ocrReady.catch(() => { ocrReady = null; }); // 실패하면 다음에 다시 시도
+  return ocrReady;
 }
 
-/** 인식이 잘 되도록 크기를 맞추고, 흑백·밝은 배경으로 바꾼다 */
-async function prepareImage(file) {
+async function loadPixels(file) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const w = img.naturalWidth, h = img.naturalHeight;
-    const k = Math.min(1400 / w, Math.sqrt(12e6 / (w * h)));
-    const c = document.createElement('canvas');
-    c.width = Math.round(w * k); c.height = Math.round(h * k);
+    const k = Math.min(1, 1600 / img.naturalWidth, Math.sqrt(12e6 / (img.naturalWidth * img.naturalHeight)));
+    const c = document.createElement('canvas'), w = c.width = Math.round(img.naturalWidth * k), h = c.height = Math.round(img.naturalHeight * k);
     const ctx = c.getContext('2d', { willReadFrequently: true });
     ctx.imageSmoothingQuality = 'high';
-    ctx.drawImage(img, 0, 0, c.width, c.height);
-    const px = ctx.getImageData(0, 0, c.width, c.height), d = px.data, hist = new Uint32Array(256);
-    for (let i = 0; i < d.length; i += 4) { d[i] = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000; hist[d[i]]++; }
-    let mid = 0, n = 0;
-    while ((n += hist[mid]) < d.length / 8) mid++;
-    const lo = hist.findIndex((x) => x > 0), hi = 255 - [...hist].reverse().findIndex((x) => x > 0), dark = mid < 128;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = (d[i] - lo) * 255 / Math.max(1, hi - lo);
-      d[i] = d[i + 1] = d[i + 2] = dark ? 255 - v : v;
-    }
-    ctx.putImageData(px, 0, 0);
-    return c;
+    ctx.drawImage(img, 0, 0, w, h);
+    const g = toGray(ctx.getImageData(0, 0, w, h).data);
+    c.width = c.height = 0; // 아이폰 메모리 반환
+    return { g, w, h };
   } finally { URL.revokeObjectURL(url); }
 }
 
-/** 한 줄에서 글자가 없는 세로 빈틈을 찾는다. 줄 높이의 1/4 이상이면 띄어쓰기 */
-function findGaps(ctx, box) {
-  const w = box.x1 - box.x0, h = box.y1 - box.y0, gaps = [];
-  if (w < 1 || h < 1) return gaps;
-  const d = ctx.getImageData(box.x0, box.y0, w, h).data;
-  let last = null;
-  for (let x = 0; x < w; x++) {
-    let ink = false;
-    for (let y = 0; y < h && !ink; y++) ink = d[(y * w + x) * 4] < 150;
-    if (!ink) continue;
-    if (last !== null && x - last - 1 >= h / 4) gaps.push([last + box.x0, x + box.x0]);
-    last = x;
+/** 사진별 거래 목록의 배열을 돌려준다. alive()가 거짓이면 멈춘다 */
+async function readImages(files, onProgress, alive = () => true) {
+  const { dict, run } = await loadOcr(), all = [];
+  for (let at = 0; at < files.length; at++) {
+    onProgress(at, 0);
+    const { g, w, h } = await loadPixels(files[at]);
+    const rows = await readLines(g, w, h, dict, (inp) => { if (!alive()) throw new Error('cancel'); return run(inp); }, (p) => onProgress(at, p));
+    all.push(parseRows(rows, w, today()));
   }
-  return gaps;
-}
-
-/** 사진별 거래 목록의 배열을 돌려준다 */
-async function readImages(files, onProgress) {
-  await loadOcr();
-  const base = new URL('ocr/', location.href).href;
-  let at = 0;
-  const worker = await Tesseract.createWorker(['kor', 'eng'], 1, {
-    workerPath: base + 'worker.min.js', corePath: base, langPath: base,
-    workerBlobURL: false, cacheMethod: 'none', gzip: true,
-    logger: (m) => { if (m.status === 'recognizing text') onProgress(at, m.progress); },
-  });
-  try {
-    await worker.setParameters({ tessedit_pageseg_mode: '6' });
-    const all = [];
-    for (; at < files.length; at++) {
-      onProgress(at, 0);
-      const canvas = await prepareImage(files[at]);
-      const { data: res } = await worker.recognize(canvas, {}, { blocks: true, text: false });
-      const ctx = canvas.getContext('2d');
-      const rows = (res.blocks || []).flatMap((b) => b.paragraphs).flatMap((p) => p.lines).map((l) => ({
-        y: l.bbox.y0, gaps: findGaps(ctx, l.bbox),
-        words: l.words.map((w) => ({ text: w.text, x0: w.bbox.x0, x1: w.bbox.x1 })),
-      }));
-      all.push(parseRows(rows, canvas.width, today()));
-      canvas.width = canvas.height = 0; // 아이폰 메모리 반환
-    }
-    return all;
-  } finally { worker.terminate(); }
+  return all;
 }
 
 /* ---------- 화면 ---------- */
@@ -227,7 +193,7 @@ function importView() {
   return `<div class="sums"><div><small>사진에서 찾은 지출</small><b>${imp.items.length}건</b></div>
       <div><small>추가할 금액</small><b>${won(sum(on))}</b></div></div>
     <p class="hint note">${[dups && `이미 입력한 것으로 보이는 ${dups}건은 빼 두었어요.`, imp.income && `입금 ${imp.income}건은 제외했어요.`,
-      '이름이나 금액이 다르면 눌러서 고쳐 주세요.'].filter(Boolean).join(' ')}</p>
+      '틀린 곳은 눌러서 고쳐 주세요. 고친 이름은 다음에도 적용돼요.'].filter(Boolean).join(' ')}</p>
     ${groups}
     <button type="button" class="primary gap" data-act="imp-add" ${on.length ? '' : 'disabled'}>${on.length}건 추가</button>
     <button type="button" class="more" data-act="imp-cancel">취소</button>`;
@@ -257,11 +223,15 @@ async function startImport(files) {
       if (!imp || imp.run !== run || !$('#imp-bar')) return;
       $('#imp-msg').textContent = files.length > 1 ? `${files.length}장 중 ${at + 1}번째` : '글자를 읽는 중';
       $('#imp-bar').value = (at + p) / files.length;
-    });
+    }, () => imp && imp.run === run);
   } catch (e) { items = null; }
   if (!imp || imp.run !== run) return; // 그사이 취소함
   const merged = mergeItems(items || []);
-  const spend = merged.filter((it) => !it.income);
+  const spend = merged.filter((it) => !it.income), fix = data.nameFix || {};
+  for (const it of spend) { // 전에 고친 적 있는 이름은 자동으로 고쳐 준다
+    it.read = it.name;
+    if (Object.hasOwn(fix, it.read)) it.name = fix[it.read];
+  }
   if (!spend.length) {
     closeImport();
     toast(items ? '사진에서 지출 내역을 찾지 못했어요' : '사진을 읽지 못했어요. 인터넷 연결을 확인하고 다시 시도해 주세요');
@@ -293,6 +263,8 @@ function addImported() {
     return r;
   });
   for (const r of recs) if (!data.options.expense.includes(r.method)) data.options.expense.push(r.method);
+  data.nameFix = { ...data.nameFix };
+  for (const it of on) { if (it.name.trim() !== it.read) data.nameFix[it.read] = it.name.trim(); else delete data.nameFix[it.read]; }
   data.records.expense.push(...recs.reverse()); // 최근 거래가 목록 위로 오게
   if (!save()) { data = JSON.parse(before); return; }
   closeImport();

@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 7; // 설정 화면에 표시
+const VERSION = 8; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -26,8 +26,10 @@ function parseData(text) {
     out.records[k] = recs;
     out.last[k] = d.last && opts.includes(d.last[k]) ? d.last[k] : opts[0] || null;
   }
-  const im = d.importMethod; // 은행별로 마지막에 고른 지출방법
-  if (im) out.importMethod = Object.fromEntries(Object.entries(im).filter(([, v]) => typeof v === 'string'));
+  // importMethod: 은행별로 마지막에 고른 지출방법, nameFix: 잘못 읽힌 이름 → 고친 이름
+  for (const k of ['importMethod', 'nameFix']) {
+    if (d[k]) out[k] = Object.fromEntries(Object.entries(d[k]).filter(([, v]) => typeof v === 'string'));
+  }
   return out;
 }
 

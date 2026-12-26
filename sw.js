@@ -1,6 +1,6 @@
 // 온라인이면 최신 파일을, 오프라인이면 저장해 둔 파일을 사용
-const CACHE = 'lifelog-v1';
-const FILES = ['./', 'index.html', 'style.css', 'import.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const CACHE = 'lifelog-v2';
+const FILES = ['./', 'index.html', 'style.css', 'reader.js', 'import.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
