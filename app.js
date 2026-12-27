@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 10; // 설정 화면에 표시
+const VERSION = 11; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -146,8 +146,6 @@ function logView() {
       <div class="formhead"><h2>${K.title}</h2>
         <label class="date ${date === t ? '' : 'past'}">${date === t ? '오늘' : dayLabel(date)}<input type="date" value="${date}" max="${t}" aria-label="날짜 바꾸기"></label></div>
       ${fields}<button class="primary">${K.add}</button>
-      ${isExp ? `<button type="button" class="photo" data-act="photos">은행 캡처로 한꺼번에 입력</button>
-        <input type="file" id="photos" accept="image/*" multiple hidden>` : ''}
     </form>
     <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
       <div><small>이번 달</small><b>${K.fmt(sum(monthRecs))}</b></div></div>
@@ -223,6 +221,10 @@ function settingsView() {
       <ul class="rows">${data.options[kind].map((o, i) => `<li><div class="name">${esc(o)}</div>
         <button type="button" class="del" data-act="delopt" data-i="${i}" aria-label="${esc(o)} 삭제">×</button></li>`).join('')}</ul>
       <p class="hint">삭제해도 이미 입력한 기록은 그대로 남아요.</p></section>
+    ${kind === 'expense' ? `<section class="card"><h2>은행 캡처</h2>
+      <p class="hint">은행 앱 내역을 캡처한 사진에서 지출을 찾아 넣어요.</p>
+      <button type="button" class="photo" data-act="photos">은행 캡처로 한꺼번에 입력</button>
+      <input type="file" id="photos" accept="image/*" multiple hidden></section>` : ''}
     <section class="card"><h2>월별 이력 공유</h2>
       <p class="hint">고른 달의 ${K.label} 합계와 내역을 카카오톡이나 메시지로 보내요.</p>
       <div class="month"><button type="button" data-act="share-month" data-month="${shiftMonth(sm, -1)}" aria-label="이전 달">‹</button>
