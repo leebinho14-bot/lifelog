@@ -155,20 +155,20 @@ body, .card, .rows, .tabs { background-image: url(paper.png); background-size: 2
 .card .rows { background: none; box-shadow: none; }
 
 /* 운동 완료 도장 */
-#stamp { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--accent); animation: stamp 3.4s both; }
+#stamp { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--accent); animation: stamp 2.9s both; }
 #stamp svg { width: 220px; height: 220px; }
 #stamp .paper { fill: var(--card); }
 #stamp .ring { fill: none; stroke: currentColor; }
 #stamp text { fill: currentColor; font-weight: 800; text-anchor: middle; }
 @keyframes stamp {
   0% { opacity: 0; transform: rotate(-4deg) scale(2.1); animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
-  7% { opacity: 1; transform: rotate(-12deg) scale(.93); }
-  10% { transform: rotate(-12deg) scale(1.04); }
-  13%, 70% { opacity: 1; transform: rotate(-12deg) scale(1); animation-timing-function: ease-in-out; }
+  8% { opacity: 1; transform: rotate(-12deg) scale(.93); }
+  12% { transform: rotate(-12deg) scale(1.04); }
+  15%, 65% { opacity: 1; transform: rotate(-12deg) scale(1); animation-timing-function: ease-in-out; }
   100% { opacity: 0; transform: rotate(-12deg) scale(1); }
 }
 @media (prefers-reduced-motion: reduce) { #stamp { animation-name: stamp-calm; } }
-@keyframes stamp-calm { 0%, 100% { opacity: 0; transform: rotate(-12deg); } 7%, 70% { opacity: 1; transform: rotate(-12deg); } }
+@keyframes stamp-calm { 0%, 100% { opacity: 0; transform: rotate(-12deg); } 8%, 65% { opacity: 1; transform: rotate(-12deg); } }
 
 /* 지출 추가: 집게에 물린 조각(stub)과 거기서 뜯기는 영수증(bill) */
 #receipt { position: fixed; inset: 0; overflow: hidden; pointer-events: none; }
