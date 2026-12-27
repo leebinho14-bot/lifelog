@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 16; // 설정 화면에 표시
+const VERSION = 17; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -377,38 +377,79 @@ function addRecord() {
   if (isExp) receipt([rec], rec.name, rec.method); else stamp(rec.name, K.fmt(value));
 }
 
-/** 지출을 추가했을 때: 영수증이 인쇄되어 나오고, 이어서 '이번 달' 금액이 올라간다 */
-function receipt(recs, title, note) {
-  const old = $('#receipt'), form = $('#entry');
-  if (old) old.remove();
-  if (!form) return;
+/** 지출을 추가했을 때: 영수증이 집게에 물려 내려오고, 윗부분이 딱 뜯겨
+    '이번 달' 금액으로 들어가며 숫자가 올라간다. 화면을 누르면 바로 닫힌다 */
+let closeReceipt = null;
+async function receipt(recs, title, note) {
+  if (closeReceipt) closeReceipt();
   // 지난달 지출만 넣었으면 그 달의 합계를 보여 준다
   const ym = recs.map((r) => r.date).sort().pop().slice(0, 7), inMonth = (r) => r.date.startsWith(ym);
   const total = sum(data.records.expense.filter(inMonth));
-  document.body.insertAdjacentHTML('beforeend', `<div id="receipt" aria-hidden="true"><div class="win"><div class="sheet">
-    <div class="ln big"><span>${esc(title)}</span><b>${won(sum(recs))}</b></div><small>${esc(note)}</small><hr>
-    <div class="ln tot"><span>${ym === thisMonth() ? '이번 달' : `${+ym.slice(5)}월`} 합계</span><b>${won(total)}</b></div></div></div></div>`);
-  const el = $('#receipt'), box = form.getBoundingClientRect();
-  el.style.top = `${Math.max(16, box.top + (box.height - el.offsetHeight) / 2)}px`; // 아래의 합계를 가리지 않게 입력 칸 위에
-  el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
-  if (ym === thisMonth()) countUp(sum(recs.filter(inMonth)), total);
-}
+  const box = document.createElement('div');
+  box.id = 'receipt';
+  box.setAttribute('aria-hidden', 'true');
+  box.innerHTML = `<div class="dim"></div><div class="set">
+    <div class="stub"><div class="pp"></div><i class="clip"></i></div>
+    <div class="bill"><div class="pp"><h4>영수증</h4><p class="ln big"><span class="nm">${esc(title)}</span><b>${won(sum(recs))}</b></p><small>${esc(note)}</small><hr>
+      <p class="ln tot"><span>${ym === thisMonth() ? '이번 달' : `${+ym.slice(5)}월`} 합계</span><b>${won(total)}</b></p></div></div></div>`;
+  $('#toast').before(box);
+  const count = ym === thisMonth() ? countUp(sum(recs.filter(inMonth)), total) : () => {};
+  const close = closeReceipt = () => { box.remove(); closeReceipt = null; count(); };
+  const wait = async (ms) => { await new Promise((r) => setTimeout(r, ms)); return box.isConnected; };
+  const move = (el, frames, duration, opts) => el.animate(frames, { duration, fill: 'both', easing: 'cubic-bezier(.3,.7,.3,1)', ...opts });
+  const dim = $('.dim', box), set = $('.set', box), stub = $('.stub', box), bill = $('.bill', box), paper = $('.pp', bill);
+  set.style.top = `${Math.max(24, (innerHeight - set.offsetHeight) * 0.4)}px`;
+  move(dim, [{ opacity: 0 }, { opacity: 1 }], 200);
 
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { // 폰에서 '동작 줄이기'를 켰으면 흐려지기만 한다
+    stub.style.visibility = 'hidden';
+    move(box, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: 0.85 }, { opacity: 0 }], 2400);
+    if (await wait(2400)) close();
+    return;
+  }
+  // 1. 집게에 물려 내려와 살짝 흔들린다
+  move(set, [{ transform: 'translateY(-100vh)', easing: 'cubic-bezier(.3,.6,.4,1)' }, { transform: 'translateY(6px)', offset: 0.45 }, { transform: 'none', offset: 0.55, easing: 'ease-out' },
+    { transform: 'rotate(2.5deg)', offset: 0.74, easing: 'ease-in-out' }, { transform: 'none' }], 650);
+  if (!await wait(680)) return;
+  // 2. 살짝 당겼다가 오른쪽부터 탁 뜯는다. 집게에 남은 조각은 반동으로 튀었다가 위로 빠진다
+  move(paper, [{ transform: 'none' }, { transform: 'translateY(4px)', offset: 0.3, easing: 'cubic-bezier(.7,0,.9,.6)' }, { transform: 'translateY(5px) rotate(8deg)', offset: 0.55, easing: 'ease-out' }, { transform: 'translate(4px,34px) rotate(3deg)' }], 400, { easing: 'linear' });
+  move(stub, [{ transform: 'none' }, { transform: 'translateY(4px)', offset: 0.18 }, { transform: 'translateY(3px) rotate(1.5deg)', offset: 0.3 }, { transform: 'translateY(-14px) rotate(-5deg)', offset: 0.42, easing: 'ease-in-out' },
+    { transform: 'translateY(-6px) rotate(2.5deg)', offset: 0.66, easing: 'ease-in' }, { transform: 'translateY(-100vh) rotate(0deg)' }], 750, { easing: 'linear' });
+  if (!await wait(430)) return;
+  // 3. 뜯긴 영수증을 가운데에서 보여 준다
+  move(bill, [{ transform: 'none' }, { transform: 'translateY(-36px) rotate(-4deg) scale(1.04)' }], 320);
+  if (!await wait(950)) return;
+  // 4. '이번 달' 금액으로 들어간다
+  const goal = ym === thisMonth() && $('#month-sum'), g = goal && goal.getBoundingClientRect();
+  move(dim, [{ opacity: 1 }, { opacity: 0 }], 380);
+  if (g && g.top > 0 && g.bottom < innerHeight) {
+    const x = g.left + g.width / 2 - innerWidth / 2, y = g.top + g.height / 2 - (set.offsetTop + bill.offsetTop + bill.offsetHeight / 2);
+    move(bill, [{ opacity: 1, transform: 'translateY(-36px) rotate(-4deg) scale(1.04)' }, { opacity: 1, offset: 0.7 }, { opacity: 0, transform: `translate(${x}px,${y}px) scale(.16)` }], 440, { easing: 'cubic-bezier(.5,0,.6,1)' });
+  } else move(bill, [{ opacity: 1, transform: 'translateY(-36px) rotate(-4deg) scale(1.04)' }, { opacity: 0, transform: 'translateY(-62px) rotate(-4deg)' }], 400);
+  if (await wait(420)) close();
+}
+document.addEventListener('pointerdown', () => { if (closeReceipt) closeReceipt(); }, true);
+
+/** '이번 달' 금액을 더하기 전으로 돌려 놓고, 숫자를 올리는 함수를 돌려준다 */
 function countUp(added, total) {
   const el = $('#month-sum');
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  el.innerHTML = `<span>${won(total - added)}</span><i>+${won(added)}</i>`;
-  el.classList.add('counting');
-  if (el.lastChild.getBoundingClientRect().right > innerWidth - 8) el.lastChild.remove(); // 큰 금액이라 자리가 없으면 생략
-  const start = performance.now() + 700; // 영수증이 다 나온 뒤에
-  const tick = (now) => {
+  if (!el || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  el.textContent = won(total - added);
+  return () => {
     if (!el.isConnected) return; // 그사이 화면이 바뀜
-    const p = Math.min(1, Math.max(0, (now - start) / 1100));
-    el.firstChild.textContent = won(Math.round(total - added * (1 - p) ** 3));
-    if (p < 1) requestAnimationFrame(tick);
+    el.innerHTML = `<span>${won(total - added)}</span><i>+${won(added)}</i>`;
+    el.classList.add('counting');
+    if (el.lastChild.getBoundingClientRect().right > innerWidth - 8) el.lastChild.remove(); // 큰 금액이라 자리가 없으면 생략
+    const start = performance.now();
+    const tick = (now) => {
+      if (!el.isConnected) return;
+      const p = Math.min(1, Math.max(0, (now - start) / 1000));
+      el.firstChild.textContent = won(Math.round(total - added * (1 - p) ** 3));
+      if (p < 1) requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+    setTimeout(() => { el.textContent = won(total); el.classList.remove('counting'); }, 2000);
   };
-  requestAnimationFrame(tick);
-  setTimeout(() => { el.textContent = won(total); el.classList.remove('counting'); }, 3000);
 }
 
 /** 운동을 추가했을 때 화면 가운데에 도장을 찍었다가 지운다 */
