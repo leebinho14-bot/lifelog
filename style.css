@@ -1,18 +1,10 @@
-:root {
-  color-scheme: light dark;
-  --bg: #f3f4f2; --card: #fff; --field: #f0f1ef; --line: #e3e5e1;
-  --ink: #1b1e1c; --sub: #656b67; --on-accent: #fff; --sun: #c0392b;
-  --accent: #0f7257; --tint: #e0efe9;
+:root { /* 흰 종이. 폰이 어두운 모드여도 늘 이 색이다 */
+  color-scheme: light;
+  --bg: #fbf9f5; --card: #fffefb; --field: #f5f2ec; --line: #e9e4da;
+  --ink: #37312c; --sub: #736a61; --on-accent: #fffdf9; --sun: #b8382f;
+  --accent: #386b51; --tint: #e3ede2;
 }
-body[data-kind="workout"] { --accent: #b84416; --tint: #f9e7de; }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141615; --card: #1f2220; --field: #2a2e2b; --line: #323633;
-    --ink: #eef0ee; --sub: #a0a7a2; --on-accent: #10201a; --sun: #ff8a7a;
-    --accent: #5fc9a5; --tint: #213b32;
-  }
-  body[data-kind="workout"] { --accent: #f79a6d; --tint: #452a1d; --on-accent: #2a1308; }
-}
+body[data-kind="workout"] { --accent: #b04a35; --tint: #f7e3db; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 [hidden] { display: none !important; }
 /* 아이폰에서 입력할 때 화면이 옆으로 밀리지 않게 */
@@ -154,3 +146,9 @@ button:disabled { opacity: .35; cursor: default; }
   min-height: 46px; padding: 0 18px; border-radius: 14px; background: var(--ink); color: var(--bg); font-size: 15px;
 }
 #toast button { font-weight: 700; min-height: 46px; padding: 0 4px 0 10px; text-decoration: underline; white-space: nowrap; }
+
+/* 종이결과 종이 한 장이 얹힌 듯한 옅은 그늘 */
+html { background: var(--bg); }
+body, .card, .rows, .tabs { background-image: url(paper.png); background-size: 220px; }
+.card, .rows { box-shadow: 0 1px 4px rgb(96 78 58 / .16); }
+.card .rows { background: none; box-shadow: none; }
