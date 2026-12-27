@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 17; // 설정 화면에 표시
+const VERSION = 18; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -380,6 +380,8 @@ function addRecord() {
 /** 지출을 추가했을 때: 영수증이 집게에 물려 내려오고, 윗부분이 딱 뜯겨
     '이번 달' 금액으로 들어가며 숫자가 올라간다. 화면을 누르면 바로 닫힌다 */
 let closeReceipt = null;
+/** 폭 240px 종이의 톱니 가장자리: 톱니 n개, 높이 a와 b를 오간다. 종이를 한 번에 오려내야 이음매에 선이 생기지 않는다 */
+const teeth = (n, a, b) => Array.from({ length: n * 2 + 1 }, (_, i) => `${(120 * i) / n}px ${i % 2 ? b : a}`);
 async function receipt(recs, title, note) {
   if (closeReceipt) closeReceipt();
   // 지난달 지출만 넣었으면 그 달의 합계를 보여 준다
@@ -398,6 +400,8 @@ async function receipt(recs, title, note) {
   const wait = async (ms) => { await new Promise((r) => setTimeout(r, ms)); return box.isConnected; };
   const move = (el, frames, duration, opts) => el.animate(frames, { duration, fill: 'both', easing: 'cubic-bezier(.3,.7,.3,1)', ...opts });
   const dim = $('.dim', box), set = $('.set', box), stub = $('.stub', box), bill = $('.bill', box), paper = $('.pp', bill);
+  $('.pp', stub).style.clipPath = `polygon(0 0, 240px 0, ${teeth(24, 'calc(100% - 5px)', '100%').reverse()})`;
+  paper.style.clipPath = `polygon(${teeth(24, '0px', '5px')}, ${teeth(16, 'calc(100% - 8px)', '100%').reverse()})`; // 위쪽은 조각의 톱니와 꼭 맞는다
   set.style.top = `${Math.max(24, (innerHeight - set.offsetHeight) * 0.4)}px`;
   move(dim, [{ opacity: 0 }, { opacity: 1 }], 200);
 
