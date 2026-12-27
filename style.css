@@ -153,3 +153,19 @@ html { background: var(--bg); }
 body, .card, .rows, .tabs { background-image: url(paper.png); background-size: 220px; }
 .card, .rows { box-shadow: 0 1px 4px rgb(96 78 58 / .16); }
 .card .rows { background: none; box-shadow: none; }
+
+/* 운동 완료 도장 */
+#stamp { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--accent); animation: stamp 1.9s both; }
+#stamp svg { width: 220px; height: 220px; }
+#stamp .paper { fill: var(--card); }
+#stamp .ring { fill: none; stroke: currentColor; }
+#stamp text { fill: currentColor; font-weight: 800; text-anchor: middle; }
+@keyframes stamp {
+  0% { opacity: 0; transform: rotate(-4deg) scale(2.1); animation-timing-function: cubic-bezier(.6, 0, .9, .5); }
+  12% { opacity: 1; transform: rotate(-12deg) scale(.93); }
+  17% { transform: rotate(-12deg) scale(1.04); }
+  22%, 80% { opacity: 1; transform: rotate(-12deg) scale(1); }
+  100% { opacity: 0; transform: rotate(-12deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { #stamp { animation-name: stamp-calm; } }
+@keyframes stamp-calm { 0%, 100% { opacity: 0; transform: rotate(-12deg); } 12%, 80% { opacity: 1; transform: rotate(-12deg); } }

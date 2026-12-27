@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 13; // 설정 화면에 표시
+const VERSION = 14; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -374,6 +374,27 @@ function addRecord() {
   document.activeElement.blur(); // 키보드 닫기
   render();
   toast(`${rec.name} ${K.fmt(value)} 추가했어요`);
+  if (!isExp) stamp(rec.name, K.fmt(value));
+}
+
+/** 운동을 추가했을 때 화면 가운데에 도장을 찍었다가 지운다 */
+function stamp(name, time) {
+  const old = $('#stamp');
+  if (old) old.remove();
+  const size = Math.min(21, 118 / name.length); // 긴 이름도 원 안에 들어오게
+  // 테두리 군데군데 잉크가 덜 묻은 자국 (글자는 가리지 않게)
+  const specks = [[36, 34, 3.5], [30, 43, 2], [9, 112, 2.5], [48, 176, 3], [57, 181, 1.8], [120, 11, 2.4], [168, 38, 2], [190, 90, 3], [187, 122, 1.8], [150, 177, 3.2], [100, 182, 1.8], [60, 28, 1.6]]
+    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('');
+  document.body.insertAdjacentHTML('beforeend', `<div id="stamp" aria-hidden="true"><svg viewBox="0 0 200 200">
+    <mask id="ink"><rect width="200" height="200" fill="#fff"/>${specks}</mask>
+    <circle class="paper" cx="100" cy="100" r="95"/>
+    <g mask="url(#ink)"><circle class="ring" cx="100" cy="100" r="92" stroke-width="6"/><circle class="ring" cx="100" cy="100" r="82" stroke-width="2"/></g>
+      <text x="100" y="62" font-size="${size}">${esc(name)}</text>
+      <path class="ring" d="M34 76h132M34 126h132" stroke-width="2"/>
+      <text x="100" y="114" font-size="35">운동 완료</text>
+      <text x="100" y="153" font-size="21">${esc(time)}</text></svg></div>`);
+  const el = $('#stamp');
+  el.onanimationend = () => el.remove();
 }
 
 function addOption(input) {
