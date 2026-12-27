@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 15; // 설정 화면에 표시
+const VERSION = 16; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -148,7 +148,7 @@ function logView() {
       ${fields}<button class="primary">${K.add}</button>
     </form>
     <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
-      <div><small>이번 달</small><b>${K.fmt(sum(monthRecs))}</b></div></div>
+      <div><small>이번 달</small><b id="month-sum">${K.fmt(sum(monthRecs))}</b></div></div>
     ${list || `<p class="empty">${K.empty}</p>`}
     ${all.length > u.limit ? '<button type="button" class="more" data-act="more">더 보기</button>' : ''}`;
 }
@@ -374,7 +374,41 @@ function addRecord() {
   document.activeElement.blur(); // 키보드 닫기
   render();
   toast(`${rec.name} ${K.fmt(value)} 추가했어요`);
-  if (!isExp) stamp(rec.name, K.fmt(value));
+  if (isExp) receipt([rec], rec.name, rec.method); else stamp(rec.name, K.fmt(value));
+}
+
+/** 지출을 추가했을 때: 영수증이 인쇄되어 나오고, 이어서 '이번 달' 금액이 올라간다 */
+function receipt(recs, title, note) {
+  const old = $('#receipt'), form = $('#entry');
+  if (old) old.remove();
+  if (!form) return;
+  // 지난달 지출만 넣었으면 그 달의 합계를 보여 준다
+  const ym = recs.map((r) => r.date).sort().pop().slice(0, 7), inMonth = (r) => r.date.startsWith(ym);
+  const total = sum(data.records.expense.filter(inMonth));
+  document.body.insertAdjacentHTML('beforeend', `<div id="receipt" aria-hidden="true"><div class="win"><div class="sheet">
+    <div class="ln big"><span>${esc(title)}</span><b>${won(sum(recs))}</b></div><small>${esc(note)}</small><hr>
+    <div class="ln tot"><span>${ym === thisMonth() ? '이번 달' : `${+ym.slice(5)}월`} 합계</span><b>${won(total)}</b></div></div></div></div>`);
+  const el = $('#receipt'), box = form.getBoundingClientRect();
+  el.style.top = `${Math.max(16, box.top + (box.height - el.offsetHeight) / 2)}px`; // 아래의 합계를 가리지 않게 입력 칸 위에
+  el.addEventListener('animationend', (e) => { if (e.target === el) el.remove(); });
+  if (ym === thisMonth()) countUp(sum(recs.filter(inMonth)), total);
+}
+
+function countUp(added, total) {
+  const el = $('#month-sum');
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  el.innerHTML = `<span>${won(total - added)}</span><i>+${won(added)}</i>`;
+  el.classList.add('counting');
+  if (el.lastChild.getBoundingClientRect().right > innerWidth - 8) el.lastChild.remove(); // 큰 금액이라 자리가 없으면 생략
+  const start = performance.now() + 700; // 영수증이 다 나온 뒤에
+  const tick = (now) => {
+    if (!el.isConnected) return; // 그사이 화면이 바뀜
+    const p = Math.min(1, Math.max(0, (now - start) / 1100));
+    el.firstChild.textContent = won(Math.round(total - added * (1 - p) ** 3));
+    if (p < 1) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  setTimeout(() => { el.textContent = won(total); el.classList.remove('counting'); }, 3000);
 }
 
 /** 운동을 추가했을 때 화면 가운데에 도장을 찍었다가 지운다 */

@@ -169,3 +169,27 @@ body, .card, .rows, .tabs { background-image: url(paper.png); background-size: 2
 }
 @media (prefers-reduced-motion: reduce) { #stamp { animation-name: stamp-calm; } }
 @keyframes stamp-calm { 0%, 100% { opacity: 0; transform: rotate(-12deg); } 7%, 70% { opacity: 1; transform: rotate(-12deg); } }
+
+/* 지출 추가 영수증 */
+#receipt { position: fixed; left: 50%; width: 250px; margin-left: -125px; pointer-events: none; filter: drop-shadow(0 6px 14px rgb(70 55 40 / .28)); animation: receipt-out 2.8s both; }
+#receipt::before { content: ""; position: relative; z-index: 1; display: block; height: 3px; margin: 0 -6px; border-radius: 2px; background: var(--sub); }
+#receipt .win { overflow: hidden; margin-top: -1px; }
+#receipt .sheet {
+  padding: 22px 20px 30px; background: var(--card) url(paper.png); background-size: 220px; animation: receipt-print .75s steps(11) both;
+  /* 아래쪽을 톱니 모양으로 */
+  --cut: linear-gradient(#000 0 0) 0 0/100% calc(100% - 8px) no-repeat, conic-gradient(from -45deg at bottom, #000 90deg, #0000 0) 0 100%/14px 8px repeat-x;
+  -webkit-mask: var(--cut); mask: var(--cut);
+}
+#receipt .ln { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+#receipt span { min-width: 0; overflow-wrap: anywhere; }
+#receipt b { white-space: nowrap; }
+#receipt .big { font-size: 19px; font-weight: 700; }
+#receipt small { color: var(--sub); font-size: 14px; }
+#receipt hr { border: 0; border-top: 2px dashed var(--line); margin: 14px 0; }
+#receipt .tot { color: var(--accent); }
+@keyframes receipt-print { from { transform: translateY(-100%); } }
+@keyframes receipt-out { 0%, 71% { opacity: 1; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { #receipt .sheet { animation: none; } }
+.counting { color: var(--accent); position: relative; }
+.counting i { position: absolute; left: calc(100% + 8px); bottom: 2px; font-size: 16px; font-style: normal; white-space: nowrap; animation: plus 2.3s .7s both; }
+@keyframes plus { 0% { opacity: 0; transform: translateY(12px); } 12%, 70% { opacity: 1; transform: none; } 100% { opacity: 0; transform: translateY(-8px); } }

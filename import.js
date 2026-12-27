@@ -307,6 +307,7 @@ function addImported() {
   data.records.expense.push(...recs.reverse()); // 최근 거래가 목록 위로 오게
   if (!save()) { data = JSON.parse(before); return; }
   closeImport();
+  receipt(recs, recs.length > 1 ? `${recs.length}건` : recs[0].name, [...new Set(recs.map((r) => r.method))].join(', '));
   const ids = new Set(recs.map((r) => r.id));
   toast(`${recs.length}건 추가했어요`, () => { data.records.expense = data.records.expense.filter((r) => !ids.has(r.id)); });
 }
