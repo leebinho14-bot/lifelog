@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 20; // 설정 화면에 표시
+const VERSION = 21; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -57,8 +57,8 @@ function save() {
 const FOLD_KEY = 'lifelog.folded';
 let folded = new Set();
 try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []); } catch (_) {}
-function setFold(k, date, on) {
-  if (on) folded.add(`${k} ${date}`); else folded.delete(`${k} ${date}`);
+function setFold(k, dates, on) {
+  for (const d of [].concat(dates)) if (on) folded.add(`${k} ${d}`); else folded.delete(`${k} ${d}`);
   try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (_) {}
 }
 
@@ -158,7 +158,9 @@ function logView() {
       ${fields}<button class="primary">${K.add}</button>
     </form>
     <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
-      <div><small>이번 달</small><b id="month-sum">${K.fmt(sum(monthRecs))}</b></div></div>
+      <div><small>이번 달</small><b id="month-sum">${K.fmt(sum(monthRecs))}</b></div>
+      ${new Set(all.map((r) => r.date)).size > 1 ? `<div class="foldall"><button type="button" data-act="foldall" aria-label="전체 펴기"><svg viewBox="0 0 24 24"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg></button>
+        <button type="button" data-act="foldall" data-shut="1" aria-label="전체 접기"><svg viewBox="0 0 24 24"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg></button></div>` : ''}</div>
     ${list || `<p class="empty">${K.empty}</p>`}
     ${all.length > u.limit ? '<button type="button" class="more" data-act="more">더 보기</button>' : ''}`;
 }
@@ -312,6 +314,11 @@ const ACTIONS = {
     const shut = b.getAttribute('aria-expanded') === 'true';
     setFold(kind, b.dataset.day, shut);
     b.setAttribute('aria-expanded', !shut);
+  },
+  foldall: (b) => { // '더 보기'로 나올 날짜까지 모두
+    const shut = !!b.dataset.shut;
+    setFold(kind, data.records[kind].map((r) => r.date), shut);
+    for (const h of document.querySelectorAll('button.dayhead')) h.setAttribute('aria-expanded', !shut);
   },
   day: (b) => { ui[kind].day = b.dataset.day; render(); },
   month: (b) => {
