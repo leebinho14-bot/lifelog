@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 21; // 설정 화면에 표시
+const VERSION = 22; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -60,6 +60,13 @@ try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []); } catc
 function setFold(k, dates, on) {
   for (const d of [].concat(dates)) if (on) folded.add(`${k} ${d}`); else folded.delete(`${k} ${d}`);
   try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (_) {}
+}
+
+const allShut = () => data.records[kind].every((r) => folded.has(`${kind} ${r.date}`));
+/** 하나라도 펴져 있으면 '전체 접기', 모두 접혀 있으면 '전체 펴기' 모양 */
+function syncFoldAll() {
+  const b = $('.foldall');
+  if (b) b.setAttribute('aria-label', allShut() ? '전체 펴기' : '전체 접기');
 }
 
 /* ---------- 도우미 ---------- */
@@ -159,8 +166,7 @@ function logView() {
     </form>
     <div class="sums"><div><small>오늘</small><b>${K.fmt(sum(all.filter((r) => r.date === t)))}</b></div>
       <div><small>이번 달</small><b id="month-sum">${K.fmt(sum(monthRecs))}</b></div>
-      ${new Set(all.map((r) => r.date)).size > 1 ? `<div class="foldall"><button type="button" data-act="foldall" aria-label="전체 펴기"><svg viewBox="0 0 24 24"><path d="M7 9l5-5 5 5M7 15l5 5 5-5"/></svg></button>
-        <button type="button" data-act="foldall" data-shut="1" aria-label="전체 접기"><svg viewBox="0 0 24 24"><path d="M7 4l5 5 5-5M7 20l5-5 5 5"/></svg></button></div>` : ''}</div>
+      ${new Set(all.map((r) => r.date)).size > 1 ? `<button type="button" class="foldall" data-act="foldall" aria-label="${allShut() ? '전체 펴기' : '전체 접기'}"><svg viewBox="0 0 24 24"><path d="M7 9l5-5 5 5"/><path d="M7 15l5 5 5-5"/></svg></button>` : ''}</div>
     ${list || `<p class="empty">${K.empty}</p>`}
     ${all.length > u.limit ? '<button type="button" class="more" data-act="more">더 보기</button>' : ''}`;
 }
@@ -314,11 +320,13 @@ const ACTIONS = {
     const shut = b.getAttribute('aria-expanded') === 'true';
     setFold(kind, b.dataset.day, shut);
     b.setAttribute('aria-expanded', !shut);
+    syncFoldAll();
   },
-  foldall: (b) => { // '더 보기'로 나올 날짜까지 모두
-    const shut = !!b.dataset.shut;
+  foldall: () => { // '더 보기'로 나올 날짜까지 모두
+    const shut = !allShut();
     setFold(kind, data.records[kind].map((r) => r.date), shut);
     for (const h of document.querySelectorAll('button.dayhead')) h.setAttribute('aria-expanded', !shut);
+    syncFoldAll();
   },
   day: (b) => { ui[kind].day = b.dataset.day; render(); },
   month: (b) => {

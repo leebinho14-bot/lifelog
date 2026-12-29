@@ -80,9 +80,11 @@ progress { width: 100%; height: 8px; margin: 16px 0; accent-color: var(--accent)
 
 /* 목록 */
 .dayhead { display: flex; justify-content: space-between; margin: 18px 4px 6px; font-size: 14px; color: var(--sub); font-weight: 600; font-variant-numeric: tabular-nums; }
-.sums .foldall { display: flex; align-self: flex-end; margin: 0 -8px -6px auto; transition: opacity .2s; }
-.foldall button { width: 40px; height: 44px; color: var(--sub); }
+.foldall { align-self: flex-end; width: 40px; height: 44px; margin: 0 -8px -6px auto; color: var(--sub); transition: opacity .2s; }
 .foldall svg { display: block; width: 20px; height: 20px; margin: auto; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+/* 화살표가 뒤집히며 펴기(벌어짐) ↔ 접기(모임) 모양이 바뀐다 */
+.foldall path { transform-box: fill-box; transform-origin: center; transition: transform .22s; }
+.foldall[aria-label="전체 접기"] path { transform: scaleY(-1); }
 .sums:has(.counting) .foldall { opacity: 0; } /* 올라가는 금액과 겹치지 않게 잠깐 숨김 */
 /* 날짜를 누르면 그날 기록이 접힌다 */
 button.dayhead { width: 100%; align-items: center; min-height: 44px; margin: 8px 0 0; padding: 0 4px; text-align: left; }
@@ -95,7 +97,7 @@ button.dayhead[aria-expanded="false"] small { opacity: 1; }
 .fold > div { overflow: hidden; min-height: 0; margin: 0 -4px; padding: 0 4px; }
 .fold .rows { margin-bottom: 4px; }
 h3:has([aria-expanded="false"]) + .fold { grid-template-rows: 0fr; visibility: hidden; }
-@media (prefers-reduced-motion: reduce) { .fold, .dayhead * , .dayhead ::before { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { .fold, .foldall path, .dayhead * , .dayhead ::before { transition: none !important; } }
 .rows { background: var(--card); border-radius: 16px; list-style: none; margin: 0; padding: 0 4px 0 16px; }
 .rows li { display: flex; align-items: center; min-height: 56px; border-top: 1px solid var(--line); }
 .rows li:first-child { border-top: 0; }
