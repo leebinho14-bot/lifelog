@@ -2,7 +2,7 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 19; // 설정 화면에 표시
+const VERSION = 20; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
 const DEFAULTS = {
@@ -51,6 +51,15 @@ function save() {
     toast('저장하지 못했어요. 저장 공간을 확인해 주세요');
     return false;
   }
+}
+
+/* 기록 화면에서 접어 둔 날짜 ('expense 2026-01-05' 꼴). 기록이 아니라 화면 상태라 백업에는 넣지 않는다 */
+const FOLD_KEY = 'lifelog.folded';
+let folded = new Set();
+try { folded = new Set(JSON.parse(localStorage.getItem(FOLD_KEY)) || []); } catch (_) {}
+function setFold(k, date, on) {
+  if (on) folded.add(`${k} ${date}`); else folded.delete(`${k} ${date}`);
+  try { localStorage.setItem(FOLD_KEY, JSON.stringify([...folded])); } catch (_) {}
 }
 
 /* ---------- 도우미 ---------- */
@@ -137,8 +146,9 @@ function logView() {
   const shown = all.slice(0, u.limit);
   let list = '';
   for (const date of [...new Set(shown.map((r) => r.date))]) {
-    list += `<h3 class="dayhead"><span>${dayLabel(date)}</span><span>${K.fmt(sum(all.filter((r) => r.date === date)))}</span></h3>`
-      + rowsHtml(shown.filter((r) => r.date === date));
+    const recs = all.filter((r) => r.date === date), shut = folded.has(`${kind} ${date}`);
+    list += `<section class="day"><h3><button type="button" class="dayhead" data-act="fold" data-day="${date}" aria-expanded="${!shut}"><span>${dayLabel(date)}<small>${recs.length}${K.unit}</small></span><span>${K.fmt(sum(recs))}</span></button></h3>
+      <div class="fold"><div>${rowsHtml(shown.filter((r) => r.date === date))}</div></div></section>`;
   }
   const date = u.date || t;
   const monthRecs = all.filter((r) => r.date.startsWith(thisMonth()));
@@ -298,6 +308,11 @@ const ACTIONS = {
   pick: (b) => { data.last[kind] = data.options[kind][b.dataset.i]; save(); render(); },
   preset: (b) => { ui[kind].num = b.dataset.m; $('[name=num]').value = b.dataset.m; },
   more: () => { ui[kind].limit += PAGE; render(); },
+  fold: (b) => { // 다시 그리지 않고 그 날짜만 움직인다
+    const shut = b.getAttribute('aria-expanded') === 'true';
+    setFold(kind, b.dataset.day, shut);
+    b.setAttribute('aria-expanded', !shut);
+  },
   day: (b) => { ui[kind].day = b.dataset.day; render(); },
   month: (b) => {
     ui[kind].month = b.dataset.month;
@@ -370,6 +385,7 @@ function addRecord() {
   if (isExp) rec.method = opt;
   data.records[kind].push(rec);
   if (!save()) { data.records[kind].pop(); return; } // 입력 내용은 화면에 남겨 둠
+  setFold(kind, rec.date, false); // 방금 넣은 기록이 보이게
   Object.assign(u, { text: '', num: '', date: null });
   document.activeElement.blur(); // 키보드 닫기
   render();
