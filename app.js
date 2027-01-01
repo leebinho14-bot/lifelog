@@ -2,13 +2,14 @@
 
 /* ---------- 저장소: 모든 기록은 이 기기의 localStorage에만 저장 ---------- */
 const KEY = 'lifelog.v1';
-const VERSION = 22; // 설정 화면에 표시
+const VERSION = 23; // 설정 화면에 표시
 const PAGE = 20; // 첫 화면에 보여줄 최근 기록 개수
 
+// workout: 예전 운동기록. 화면에서는 뺐지만 지우지 않고 저장본과 백업에 그대로 둔다
 const DEFAULTS = {
-  options: { expense: ['신한체크', 'BC카드', '현금'], workout: ['헬스', '러닝', '수영'] },
+  options: { expense: ['신한체크', 'BC카드', '현금'], workout: [] },
   records: { expense: [], workout: [] }, // {id, date, name, value, method?, time?}
-  last: { expense: '신한체크', workout: '헬스' },
+  last: { expense: '신한체크', workout: null },
 };
 
 const isDate = (s) => /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(s);
@@ -97,29 +98,18 @@ function wonShort(n) { // 달력 칸에 들어가는 짧은 금액
   const man = n / 10000;
   return (man < 100 ? Math.floor(man * 10) / 10 : Math.floor(man).toLocaleString('ko-KR')) + '만';
 }
-function mins(n) {
-  const h = Math.floor(n / 60), m = n % 60;
-  return [h && `${h}시간`, (m || !h) && `${m}분`].filter(Boolean).join(' ');
-}
-const minsShort = (n) => (n < 60 ? `${n}분` : `${Math.floor(n / 60)}:${pad(n % 60)}`);
-
-/* ---------- 탭별 차이 ---------- */
+/* ---------- 문구와 표시 방법 ---------- */
 const KINDS = {
   expense: {
     label: '가계부', unit: '건', title: '지출 입력', add: '지출 추가', option: '지출방법', optionHint: '예: 신한체크, 현금',
     fmt: won, short: wonShort, group: (r) => r.method, byTitle: '지출방법별',
     empty: '아직 지출 기록이 없어요.<br>위에서 첫 지출을 입력해 보세요.', max: 9999999999,
   },
-  workout: {
-    label: '운동기록', unit: '회', title: '운동 입력', add: '운동 추가', option: '운동항목', optionHint: '예: 헬스, 러닝',
-    fmt: mins, short: minsShort, group: (r) => r.name, byTitle: '운동항목별',
-    empty: '아직 운동 기록이 없어요.<br>위에서 첫 운동을 입력해 보세요.', max: 1440,
-  },
 };
 
 const newUi = () => ({ view: 'log', limit: PAGE, date: null, month: thisMonth(), share: thisMonth(), day: today(), text: '', num: '' });
-const ui = { expense: newUi(), workout: newUi() };
-let kind = 'expense';
+const ui = { expense: newUi() };
+const kind = 'expense';
 
 /* 최신 날짜 먼저, 같은 날이면 나중에 입력한 것 먼저 */
 const sorted = (k) => data.records[k].map((r, i) => [r, i])
@@ -137,18 +127,14 @@ function rowsHtml(recs) {
 
 function logView() {
   const K = KINDS[kind], u = ui[kind], all = sorted(kind), opts = data.options[kind], t = today();
-  const isExp = kind === 'expense';
   const chips = opts.length
     ? `<div class="chips" role="group" aria-label="${K.option}">${opts.map((o, i) =>
         `<button type="button" data-act="pick" data-i="${i}" aria-pressed="${o === data.last[kind]}">${esc(o)}</button>`).join('')}</div>`
     : `<button type="button" class="more" data-act="view" data-view="settings">설정에서 ${K.option} 등록하기</button>`;
   const num = `<label class="field"><input class="num" name="num" inputmode="numeric" autocomplete="off"
-    placeholder="${isExp ? '금액' : '운동시간'}" aria-label="${isExp ? '금액' : '운동시간(분)'}" value="${esc(u.num)}"><span>${isExp ? '원' : '분'}</span></label>`;
-  const fields = isExp
-    ? `${chips}<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
-        placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>`
-    : `${chips}<div class="fields">${num}</div><div class="presets">${[30, 45, 60, 90].map((m) =>
-        `<button type="button" data-act="preset" data-m="${m}">${m}분</button>`).join('')}</div>`;
+    placeholder="금액" aria-label="금액" value="${esc(u.num)}"><span>원</span></label>`;
+  const fields = `${chips}<div class="fields"><label class="field"><input name="text" autocomplete="off" maxlength="50" enterkeyhint="next"
+        placeholder="항목" aria-label="항목" value="${esc(u.text)}"></label>${num}</div>`;
 
   const shown = all.slice(0, u.limit);
   let list = '';
@@ -177,7 +163,6 @@ function calendarView() {
   const [y, m] = u.month.split('-').map(Number);
   const perDay = {};
   for (const r of recs) perDay[r.date] = (perDay[r.date] || 0) + r.value;
-  const activeDays = Object.keys(perDay).length;
 
   let cells = [...'일월화수목금토'].map((w, i) => `<span class="wd ${i ? '' : 'sun'}">${w}</span>`).join('')
     + '<span></span>'.repeat(new Date(y, m - 1, 1).getDay());
@@ -190,7 +175,7 @@ function calendarView() {
   const groups = {};
   for (const r of recs) { const g = K.group(r); groups[g] = groups[g] || { v: 0, n: 0 }; groups[g].v += r.value; groups[g].n++; }
   const by = Object.entries(groups).sort((a, b) => b[1].v - a[1].v).map(([g, x]) =>
-    `<div class="stat"><span>${esc(g)}</span><b>${K.fmt(x.v)}<small>${x.n}${kind === 'expense' ? '건' : '회'}</small></b></div>`).join('');
+    `<div class="stat"><span>${esc(g)}</span><b>${K.fmt(x.v)}<small>${x.n}${K.unit}</small></b></div>`).join('');
 
   // 보고 있는 달을 포함해 최근 6개월
   const end = u.month > shiftMonth(thisMonth(), -6) && u.month <= thisMonth() ? thisMonth() : u.month;
@@ -207,7 +192,7 @@ function calendarView() {
       <div class="month"><button type="button" data-act="month" data-month="${shiftMonth(u.month, -1)}" aria-label="이전 달">‹</button>
         <h2>${monthLabel(u.month)}</h2>
         <button type="button" data-act="month" data-month="${shiftMonth(u.month, 1)}" aria-label="다음 달">›</button></div>
-      <div class="total"><b>${K.fmt(sum(recs))}</b><small>${kind === 'expense' ? `${recs.length}건` : `${activeDays}일 운동`}</small></div>
+      <div class="total"><b>${K.fmt(sum(recs))}</b><small>${recs.length}${K.unit}</small></div>
       <div class="grid">${cells}</div>
     </section>${day}
     ${by ? `<section class="card"><h2>${K.byTitle}</h2>${by}</section>` : ''}
@@ -239,10 +224,10 @@ function settingsView() {
       <ul class="rows">${data.options[kind].map((o, i) => `<li><div class="name">${esc(o)}</div>
         <button type="button" class="del" data-act="delopt" data-i="${i}" aria-label="${esc(o)} 삭제">×</button></li>`).join('')}</ul>
       <p class="hint">삭제해도 이미 입력한 기록은 그대로 남아요.</p></section>
-    ${kind === 'expense' ? `<section class="card"><h2>은행 캡처</h2>
+    <section class="card"><h2>은행 캡처</h2>
       <p class="hint">은행 앱 내역을 캡처한 사진에서 지출을 찾아 넣어요.</p>
       <button type="button" class="photo" data-act="photos">은행 캡처로 한꺼번에 입력</button>
-      <input type="file" id="photos" accept="image/*" multiple hidden></section>` : ''}
+      <input type="file" id="photos" accept="image/*" multiple hidden></section>
     <section class="card"><h2>월별 이력 공유</h2>
       <p class="hint">고른 달의 ${K.label} 합계와 내역을 카카오톡이나 메시지로 보내요.</p>
       <div class="month"><button type="button" data-act="share-month" data-month="${shiftMonth(sm, -1)}" aria-label="이전 달">‹</button>
@@ -250,7 +235,7 @@ function settingsView() {
         <button type="button" data-act="share-month" data-month="${shiftMonth(sm, 1)}" aria-label="다음 달" ${sm >= thisMonth() ? 'disabled' : ''}>›</button></div>
       <button type="button" class="primary" data-act="share" ${sr.length ? '' : 'disabled'}>공유하기</button></section>
     <section class="card"><h2>백업</h2>
-      <p class="hint">기록은 이 기기에만 저장돼요. 가계부와 운동기록을 파일 하나로 보관하고 다시 불러올 수 있어요.</p>
+      <p class="hint">기록은 이 기기에만 저장돼요. 파일 하나로 보관하고 다시 불러올 수 있어요.</p>
       <div class="two"><button type="button" data-act="export">백업 저장</button><button type="button" data-act="import">백업 불러오기</button></div>
       <input type="file" id="file" accept=".json,application/json" hidden></section>
     <p class="empty hint">버전 ${VERSION}</p>`;
@@ -259,10 +244,6 @@ function settingsView() {
 const VIEWS = { log: ['기록', logView], calendar: ['달력', calendarView], settings: ['설정', settingsView] };
 
 function render(toTop) {
-  document.body.dataset.kind = kind;
-  for (const b of document.querySelectorAll('.tabs button')) {
-    if (b.dataset.kind === kind) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
-  }
   const v = ui[kind].view;
   if (v === 'import') { $('#app').innerHTML = importView(); if (toTop) scrollTo(0, 0); return; }
   $('#app').innerHTML = `<div class="seg">${Object.entries(VIEWS).map(([k, [name]]) =>
@@ -314,7 +295,6 @@ $('#ask').addEventListener('click', (e) => { if (e.target.id === 'ask') { // 창
 const ACTIONS = {
   view: (b) => { ui[kind].view = b.dataset.view; render(true); },
   pick: (b) => { data.last[kind] = data.options[kind][b.dataset.i]; save(); render(); },
-  preset: (b) => { ui[kind].num = b.dataset.m; $('[name=num]').value = b.dataset.m; },
   more: () => { ui[kind].limit += PAGE; render(); },
   fold: (b) => { // 다시 그리지 않고 그 날짜만 움직인다
     const shut = b.getAttribute('aria-expanded') === 'true';
@@ -357,8 +337,6 @@ const ACTIONS = {
 };
 
 document.addEventListener('click', (e) => {
-  const tab = e.target.closest('.tabs button');
-  if (tab) { kind = tab.dataset.kind; render(true); return; }
   const b = e.target.closest('[data-act]');
   if (b) { ACTIONS[b.dataset.act](b); return; }
   if (e.target.type === 'date' && e.target.showPicker) { try { e.target.showPicker(); } catch (_) {} }
@@ -390,14 +368,13 @@ document.addEventListener('submit', (e) => {
 });
 
 function addRecord() {
-  const K = KINDS[kind], u = ui[kind], isExp = kind === 'expense', opt = data.last[kind];
+  const K = KINDS[kind], u = ui[kind], opt = data.last[kind];
   const text = u.text.trim(), value = Number(u.num.replace(/\D/g, ''));
-  if (isExp && !text) { toast('항목을 입력해 주세요'); $('[name=text]').focus(); return; }
+  if (!text) { toast('항목을 입력해 주세요'); $('[name=text]').focus(); return; }
   if (!opt) { toast(`설정에서 ${K.option}을 등록해 주세요`); return; }
-  if (!value) { toast(isExp ? '금액을 입력해 주세요' : '운동시간을 입력해 주세요'); $('[name=num]').focus(); return; }
-  if (value > K.max) { toast(isExp ? '금액이 너무 커요' : '하루 24시간(1,440분)까지 입력할 수 있어요'); $('[name=num]').focus(); return; }
-  const rec = { id: newId(), date: u.date || today(), name: isExp ? text : opt, value };
-  if (isExp) rec.method = opt;
+  if (!value) { toast('금액을 입력해 주세요'); $('[name=num]').focus(); return; }
+  if (value > K.max) { toast('금액이 너무 커요'); $('[name=num]').focus(); return; }
+  const rec = { id: newId(), date: u.date || today(), name: text, value, method: opt };
   data.records[kind].push(rec);
   if (!save()) { data.records[kind].pop(); return; } // 입력 내용은 화면에 남겨 둠
   setFold(kind, rec.date, false); // 방금 넣은 기록이 보이게
@@ -405,7 +382,7 @@ function addRecord() {
   document.activeElement.blur(); // 키보드 닫기
   render();
   toast(`${rec.name} ${K.fmt(value)} 추가했어요`);
-  if (isExp) receipt([rec], rec.name, rec.method); else stamp(rec.name, K.fmt(value));
+  receipt([rec], rec.name, rec.method);
 }
 
 /** 지출을 추가했을 때: 영수증이 집게에 물려 내려오고, 윗부분이 딱 뜯겨
@@ -487,26 +464,6 @@ function countUp(added, total) {
   };
 }
 
-/** 운동을 추가했을 때 화면 가운데에 도장을 찍었다가 지운다 */
-function stamp(name, time) {
-  const old = $('#stamp');
-  if (old) old.remove();
-  const size = Math.min(21, 118 / name.length); // 긴 이름도 원 안에 들어오게
-  // 테두리 군데군데 잉크가 덜 묻은 자국 (글자는 가리지 않게)
-  const specks = [[36, 34, 3.5], [30, 43, 2], [9, 112, 2.5], [48, 176, 3], [57, 181, 1.8], [120, 11, 2.4], [168, 38, 2], [190, 90, 3], [187, 122, 1.8], [150, 177, 3.2], [100, 182, 1.8], [60, 28, 1.6]]
-    .map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('');
-  document.body.insertAdjacentHTML('beforeend', `<div id="stamp" aria-hidden="true"><svg viewBox="0 0 200 200">
-    <mask id="ink"><rect width="200" height="200" fill="#fff"/>${specks}</mask>
-    <circle class="paper" cx="100" cy="100" r="95"/>
-    <g mask="url(#ink)"><circle class="ring" cx="100" cy="100" r="92" stroke-width="6"/><circle class="ring" cx="100" cy="100" r="82" stroke-width="2"/></g>
-      <text x="100" y="62" font-size="${size}">${esc(name)}</text>
-      <path class="ring" d="M34 76h132M34 126h132" stroke-width="2"/>
-      <text x="100" y="114" font-size="35">운동 완료</text>
-      <text x="100" y="153" font-size="21">${esc(time)}</text></svg></div>`);
-  const el = $('#stamp');
-  el.onanimationend = () => el.remove();
-}
-
 function addOption(input) {
   const name = input.value.trim(), opts = data.options[kind];
   if (!name) { input.focus(); return; }
@@ -544,8 +501,8 @@ async function importData(input) {
   if (!file) return;
   let next;
   try { next = parseData(await file.text()); } catch (e) { toast('이 앱의 백업 파일이 아니에요'); return; }
-  const n = next.records.expense.length, w = next.records.workout.length;
-  if (!confirm(`지금 기록을 모두 지우고 백업으로 바꿀까요?\n백업 내용: 지출 ${n}건, 운동 ${w}건`)) return;
+  if (!confirm(`지금 기록을 모두 지우고 백업으로 바꿀까요?\n백업 내용: 지출 ${next.records.expense.length}건`)) return;
+  if (!next.records.workout.length) for (const k of ['options', 'records', 'last']) next[k].workout = data[k].workout; // 예전 운동기록은 남겨 둔다
   const prev = data;
   data = next;
   if (!save()) { data = prev; return; }

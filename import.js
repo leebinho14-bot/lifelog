@@ -277,7 +277,7 @@ async function startImport(files) {
     return;
   }
   imp = { run, busy: false, items: spend, income: merged.length - spend.length };
-  render(kind === 'expense');
+  render(true);
 }
 
 function closeImport() {
@@ -327,7 +327,7 @@ function importChange(el) {
   setTimeout(() => {
     const f = document.activeElement && document.activeElement.dataset;
     const next = f && f.f ? `[data-i="${f.i}"][data-f="${f.f}"]` : null;
-    if (!imp || imp.busy || ui.expense.view !== 'import' || kind !== 'expense') return;
+    if (!imp || imp.busy || ui.expense.view !== 'import') return;
     render();
     if (next && $(next)) $(next).focus({ preventScroll: true });
   }, 0);
